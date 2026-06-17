@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>2d_arena - 1v1 Multiplayer</title>
+  <!-- SEO & Icons -->
+  <meta name="description" content="An intense 1v1 real-time multiplayer pixel-art fighting game. Choose your favorite anime, movie, and web series characters and battle in the browser!">
+  <!-- Google Fonts for premium retro-modern look -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <!-- Retro Scanline Overlay for visual flair -->
+  <div class="scanlines"></div>
+
+  <!-- Background Animated Particles Container -->
+  <div class="bg-particles" id="bgParticles"></div>
+
+  <div class="app-container">
+    
+    <!-- 1. TITLE SCREEN / MAIN MENU -->
+    <section id="screenMenu" class="screen active">
+      <div class="menu-header">
+        <h1 class="game-title">2D<br><span class="highlight">ARENA</span></h1>
+        <p class="game-subtitle">1v1 Real-Time Browser Battle</p>
+      </div>
+
+      <div class="menu-card glass">
+        <div class="menu-actions">
+          <button id="btnCreateRoom" class="btn btn-primary btn-glow">
+            <span class="btn-text">CREATE ARENA</span>
+            <span class="btn-subtext">Start a new battle room</span>
+          </button>
+          
+          <div class="divider">
+            <span>OR</span>
+          </div>
+
+          <div class="join-container">
+            <input type="text" id="inputRoomCode" placeholder="ENTER 4-DIGIT CODE" maxlength="4" autocomplete="off">
+            <button id="btnJoinRoom" class="btn btn-secondary">
+              <span>JOIN BATTLE</span>
+            </button>
+          </div>
+          <div id="joinErrorMessage" class="error-msg"></div>
+        </div>
+      </div>
+
+      <footer class="menu-footer">
+        <p>Supports Keyboard (PC) & Virtual Touch Joystick (Mobile)</p>
+      </footer>
+    </section>
+
+    <!-- 2. LOBBY / WAITING SCREEN -->
+    <section id="screenLobby" class="screen">
+      <div class="glass card lobby-card">
+        <h2>ARENA CREATED</h2>
+        <p class="lobby-instruction">Share this code with your friend to connect and fight!</p>
+        
+        <div class="room-code-display" id="lobbyCodeContainer">
+          <span id="labelRoomCode">----</span>
+          <button id="btnCopyCode" class="btn-icon" title="Copy Code">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          </button>
+        </div>
+
+        <div class="lobby-status">
+          <div class="loader-ring"></div>
+          <p>Waiting for an opponent to enter the arena...</p>
+        </div>
+
+        <button id="btnLeaveLobby" class="btn btn-danger">LEAVE ARENA</button>
+      </div>
+    </section>
+
+    <!-- 3. CHARACTER SELECT SCREEN -->
+    <section id="screenCharSelect" class="screen">
+      <h2 class="screen-title">SELECT YOUR CHAMPION</h2>
+      
+      <div class="char-selection-container">
+        
+        <!-- P1 Box -->
+        <div class="player-select-box glass p1-box" id="p1SelectBox">
+          <span class="player-tag p1-tag">PLAYER 1</span>
+          <div class="selected-char-preview" id="p1Preview">
+            <div class="char-placeholder">SELECTING...</div>
+          </div>
+          <div class="selected-char-name" id="p1PreviewName">---</div>
+          <div class="selected-char-status" id="p1ReadyStatus">Choosing...</div>
+        </div>
+
+        <!-- Characters Grid -->
+        <div class="char-grid-wrapper">
+          <div class="char-grid" id="charGrid">
+            <!-- Goku Card -->
+            <div class="char-card glass" data-char="goku">
+              <div class="char-card-avatar" id="face-goku"></div>
+              <div class="char-card-info">
+                <h3>GOKU</h3>
+                <span class="char-origin">Dragon Ball</span>
+              </div>
+            </div>
+
+            <!-- Eleven Card -->
+            <div class="char-card glass" data-char="eleven">
+              <div class="char-card-avatar" id="face-eleven"></div>
+              <div class="char-card-info">
+                <h3>ELEVEN</h3>
+                <span class="char-origin">Stranger Things</span>
+              </div>
+            </div>
+
+            <!-- Naruto Card -->
+            <div class="char-card glass" data-char="naruto">
+              <div class="char-card-avatar" id="face-naruto"></div>
+              <div class="char-card-info">
+                <h3>NARUTO</h3>
+                <span class="char-origin">Naruto Shippuden</span>
+              </div>
+            </div>
+
+            <!-- Sasuke Card -->
+            <div class="char-card glass" data-char="sasuke">
+              <div class="char-card-avatar" id="face-sasuke"></div>
+              <div class="char-card-info">
+                <h3>SASUKE</h3>
+                <span class="char-origin">Naruto Shippuden</span>
+              </div>
+            </div>
+
+            <!-- Luffy Card -->
+            <div class="char-card glass" data-char="luffy">
+              <div class="char-card-avatar" id="face-luffy"></div>
+              <div class="char-card-info">
+                <h3>LUFFY</h3>
+                <span class="char-origin">One Piece</span>
+              </div>
+            </div>
+
+            <!-- Zoro Card -->
+            <div class="char-card glass" data-char="zoro">
+              <div class="char-card-avatar" id="face-zoro"></div>
+              <div class="char-card-info">
+                <h3>ZORO</h3>
+                <span class="char-origin">One Piece</span>
+              </div>
+            </div>
+
+            <!-- Gojo Card -->
+            <div class="char-card glass" data-char="gojo">
+              <div class="char-card-avatar" id="face-gojo"></div>
+              <div class="char-card-info">
+                <h3>GOJO</h3>
+                <span class="char-origin">Jujutsu Kaisen</span>
+              </div>
+            </div>
+
+            <!-- Deku Card -->
+            <div class="char-card glass" data-char="deku">
+              <div class="char-card-avatar" id="face-deku"></div>
+              <div class="char-card-info">
+                <h3>DEKU</h3>
+                <span class="char-origin">My Hero Academia</span>
+              </div>
+            </div>
+
+            <!-- Tanjiro Card -->
+            <div class="char-card glass" data-char="tanjiro">
+              <div class="char-card-avatar" id="face-tanjiro"></div>
+              <div class="char-card-info">
+                <h3>TANJIRO</h3>
+                <span class="char-origin">Demon Slayer</span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Character Description Panel -->
+          <div class="char-details glass" id="charDetailsPanel">
+            <h3 id="detailsName">Goku</h3>
+            <p id="detailsDesc">A legendary Saiyan warrior with unmatched speed and energy attacks.</p>
+            <div class="details-moves">
+              <div class="move"><span class="move-key">BASIC (LMB)</span> <span class="move-name" id="detailsBasic">Saiyan Punch</span></div>
+              <div class="move"><span class="move-key">SPECIAL 1 (E)</span> <span class="move-name" id="detailsM1">Kamehameha</span></div>
+              <div class="move"><span class="move-key">SPECIAL 2 (Q)</span> <span class="move-name" id="detailsM2">Instant Transmission</span></div>
+              <div class="move"><span class="move-key">PASSIVE</span> <span class="move-name" id="detailsPassive">Kaioken (Low Health Power-up)</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- P2 Box -->
+        <div class="player-select-box glass p2-box" id="p2SelectBox">
+          <span class="player-tag p2-tag">PLAYER 2</span>
+          <div class="selected-char-preview" id="p2Preview">
+            <div class="char-placeholder">SELECTING...</div>
+          </div>
+          <div class="selected-char-name" id="p2PreviewName">---</div>
+          <div class="selected-char-status" id="p2ReadyStatus">Choosing...</div>
+        </div>
+
+      </div>
+
+      <div class="char-select-actions">
+        <button id="btnLockIn" class="btn btn-primary btn-glow" disabled>LOCK IN CHAMPION</button>
+        <button id="btnBackToLobby" class="btn btn-secondary">BACK TO MENU</button>
+      </div>
+    </section>
+
+    <!-- 4. GAME ARENA SCREEN -->
+    <section id="screenGame" class="screen">
+      <!-- Arena HUD -->
+      <div class="game-hud">
+        <!-- P1 HUD Info -->
+        <div class="hud-player hud-p1">
+          <div class="hud-meta">
+            <span class="hud-name" id="hudP1Name">GOKU (P1)</span>
+            <span class="hud-hp-val" id="hudP1HpText">100 / 100</span>
+          </div>
+          <div class="bar-container hp-container">
+            <!-- Damage transition delay bar -->
+            <div class="hp-bar-delay" id="hudP1HpDelay" style="width: 100%;"></div>
+            <div class="bar hp-bar" id="hudP1Hp" style="width: 100%;"></div>
+          </div>
+          <div class="bar-container energy-container">
+            <div class="bar energy-bar" id="hudP1Energy" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <!-- Timer & Round Indicator -->
+        <div class="hud-center">
+          <div class="timer" id="hudTimer">99</div>
+          <div class="room-indicator" id="hudRoomCode">ROOM: ----</div>
+        </div>
+
+        <!-- P2 HUD Info -->
+        <div class="hud-player hud-p2">
+          <div class="hud-meta">
+            <span class="hud-hp-val" id="hudP2HpText">100 / 100</span>
+            <span class="hud-name" id="hudP2Name">ELEVEN (P2)</span>
+          </div>
+          <div class="bar-container hp-container">
+            <!-- Damage transition delay bar -->
+            <div class="hp-bar-delay" id="hudP2HpDelay" style="width: 100%;"></div>
+            <div class="bar hp-bar" id="hudP2Hp" style="width: 100%;"></div>
+          </div>
+          <div class="bar-container energy-container">
+            <div class="bar energy-bar" id="hudP2Energy" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Game Canvas Container -->
+      <div class="canvas-container" id="canvasContainer">
+        <canvas id="gameCanvas" width="960" height="540"></canvas>
+        
+        <!-- Game Banner (e.g. READY, FIGHT, KO) -->
+        <div id="gameBanner" class="game-banner">READY?</div>
+      </div>
+
+      <!-- Mobile Touch Controls Layout (Hidden on Desktop via CSS) -->
+      <div class="mobile-controls" id="mobileControls">
+        <!-- Left Side: Joystick Area -->
+        <div class="joystick-wrapper" id="joyWrapper">
+          <div class="joystick-base" id="joyBase">
+            <div class="joystick-handle" id="joyHandle"></div>
+          </div>
+        </div>
+
+        <!-- Right Side: Combat Action Buttons -->
+        <div class="action-buttons-wrapper">
+          <div class="btn-row">
+            <button id="btnTouchJump" class="touch-btn touch-btn-blue" data-action="jump">JUMP</button>
+          </div>
+          <div class="btn-row">
+            <button id="btnTouchM1" class="touch-btn touch-btn-red" data-action="m1">M1</button>
+            <button id="btnTouchBasic" class="touch-btn touch-btn-yellow" data-action="basic">ATTACK</button>
+            <button id="btnTouchM2" class="touch-btn touch-btn-green" data-action="m2">M2</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. END SCREEN / MATCH RESULT OVERLAY -->
+    <div id="screenEndOverlay" class="screen-overlay">
+      <div class="glass card end-card">
+        <h2 id="endWinnerText">PLAYER 1 WINS!</h2>
+        <p class="end-subtext">Outstanding combat execution in the pixel arena!</p>
+        
+        <div class="end-actions">
+          <button id="btnRematch" class="btn btn-primary btn-glow">
+            <span id="rematchBtnText">REQUEST REMATCH</span>
+          </button>
+          <button id="btnExitLobby" class="btn btn-danger">EXIT TO LOBBY</button>
+        </div>
+        <div id="rematchStatusMsg" class="rematch-status"></div>
+      </div>
+    </div>
+
+    <!-- Opponent Disconnected Overlay -->
+    <div id="screenDisconnectOverlay" class="screen-overlay">
+      <div class="glass card disconnect-card">
+        <h2>OPPONENT LEFT</h2>
+        <p>The other fighter disconnected or closed their browser tab. The room has been closed.</p>
+        <button id="btnDisconnectExit" class="btn btn-primary">RETURN TO MENU</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Core App JS -->
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

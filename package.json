@@ -1,0 +1,23 @@
+{
+  "name": "2d-arena",
+  "version": "1.0.0",
+  "description": "1v1 Crossover Pixel Battle Arena",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "server": "node server.js",
+    "client": "vite --host 0.0.0.0",
+    "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "socket.io-client": "^4.7.5",
+    "vite": "^5.2.11"
+  }
+}
