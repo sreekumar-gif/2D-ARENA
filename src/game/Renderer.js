@@ -107,7 +107,7 @@ export class Renderer {
 
   // Update particles and floating texts
   updateEntities() {
-    // 1. Update Particles
+    // 1. Update Particles (swap-and-pop for O(1) removal)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx;
@@ -116,11 +116,12 @@ export class Renderer {
       p.alpha = 1 - (p.life / p.maxLife);
       
       if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
       }
     }
 
-    // 2. Update Floating Text
+    // 2. Update Floating Text (swap-and-pop for O(1) removal)
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const t = this.floatingTexts[i];
       t.y += t.vy;
@@ -128,7 +129,8 @@ export class Renderer {
       t.life--;
       
       if (t.life <= 0) {
-        this.floatingTexts.splice(i, 1);
+        this.floatingTexts[i] = this.floatingTexts[this.floatingTexts.length - 1];
+        this.floatingTexts.pop();
       }
     }
   }
@@ -668,20 +670,22 @@ export class Renderer {
   // Draw generic particles
   drawParticles() {
     this.ctx.save();
-    this.particles.forEach(p => {
+    // Batch glow particles: draw all non-glow first, then glow with shadow
+    for (const p of this.particles) {
       this.ctx.globalAlpha = p.alpha;
       this.ctx.fillStyle = p.color;
-
-      if (p.glow) {
-        this.ctx.shadowBlur = p.size * 2;
-        this.ctx.shadowColor = p.color;
-      } else {
-        this.ctx.shadowBlur = 0;
-      }
-
-      // Draw square pixel particles
+      this.ctx.shadowBlur = 0;
       this.ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-    });
+    }
+    // Now draw glow particles with shadow enabled
+    this.ctx.shadowBlur = 10;
+    for (const p of this.particles) {
+      if (!p.glow) continue;
+      this.ctx.globalAlpha = p.alpha;
+      this.ctx.fillStyle = p.color;
+      this.ctx.shadowColor = p.color;
+      this.ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
     this.ctx.restore();
   }
 

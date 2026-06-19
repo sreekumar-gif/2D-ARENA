@@ -5,18 +5,24 @@
 import { Player } from './Player.js';
 import { Renderer } from './Renderer.js';
 import { Controls } from './Controls.js';
+import { BotAI } from './BotAI.js';
 
 export class GameEngine {
-  constructor(canvas, socket, roomCode, playerNumber, p1Char, p2Char, stage = 'tournament-of-power') {
+  constructor(canvas, socket, roomCode, playerNumber, p1Char, p2Char, stage = 'tournament-of-power', isBotMode = false, botDifficulty = 'medium', playSound = null) {
     this.canvas = canvas;
     this.socket = socket;
     this.roomCode = roomCode;
     this.playerNumber = playerNumber; // 1 or 2
     this.stage = stage; // Battleground theme
+    this.isBotMode = isBotMode;
+    this.playSound = playSound || (() => {});
     
     // Create Renderer and Controls
     this.renderer = new Renderer(canvas);
     this.controls = new Controls();
+
+    // Bot AI (only created in bot mode)
+    this.bot = isBotMode ? new BotAI(botDifficulty) : null;
 
     // Map starting coordinates based on player role
     const groundY = canvas.height - 80;
@@ -62,24 +68,41 @@ export class GameEngine {
     this.pendingTimeouts = [];
     this.rafId = null;
 
-    // Set up network listeners
-    this.initSocketListeners();
+    // Set up network listeners (skip in bot mode)
+    if (!this.isBotMode) {
+      this.initSocketListeners();
+    }
+  }
+
+  // Shared ability setup: energy cost, state, velocity, sound
+  applyAbilityConfig(p, config) {
+    p.energy -= config.energyCost;
+    this.playSound(config.sound || 'special');
+    p.state = config.state;
+    p.stateTimer = config.stateTimer;
+    p.vx = typeof config.vx === 'function' ? config.vx(p) : (config.vx || 0);
   }
 
   // Setup networking callbacks
   initSocketListeners() {
+    if (this.isBotMode) return;
     // 1. Position/State sync
     this._onOpponentSync = (state) => {
       if (this.matchEnded) return;
+      if (!state || typeof state !== 'object') return;
+
+      // Validate critical fields to prevent NaN/Infinity propagation
+      if (typeof state.x !== 'number' || !isFinite(state.x)) return;
+      if (typeof state.y !== 'number' || !isFinite(state.y)) return;
       
       this.remoteTarget.x = state.x;
       this.remoteTarget.y = state.y;
-      this.remoteTargetVx = state.vx;
-      this.remoteTargetVy = state.vy;
+      this.remoteTargetVx = typeof state.vx === 'number' && isFinite(state.vx) ? state.vx : 0;
+      this.remoteTargetVy = typeof state.vy === 'number' && isFinite(state.vy) ? state.vy : 0;
       this.lastRemoteSyncTime = performance.now();
       
-      this.remotePlayer.vx = state.vx;
-      this.remotePlayer.vy = state.vy;
+      this.remotePlayer.vx = this.remoteTargetVx;
+      this.remotePlayer.vy = this.remoteTargetVy;
       this.remotePlayer.facingLeft = state.facingLeft;
       
       this.remotePlayer.health = state.health;
@@ -111,7 +134,7 @@ export class GameEngine {
 
       switch (event.type) {
         case 'take-damage':
-          this.localPlayer.takeDamage(event.damage, event.knockbackX, event.isKnockup);
+          this.localPlayer.takeDamage(event.damage, event.knockbackX, event.isKnockup, this.remotePlayer);
           break;
 
         case 'destroy-projectile':
@@ -212,25 +235,37 @@ export class GameEngine {
       this.localPlayer.counterDamage = 0;
     }
 
-    const res = this.remotePlayer.takeDamage(finalAmount, knockbackX, isKnockup);
-    if (typeof window.playGameSound === 'function') window.playGameSound('hit');
+    const res = this.remotePlayer.takeDamage(finalAmount, knockbackX, isKnockup, this.localPlayer);
+    this.playSound('hit');
     
-    // Sync damage event to opponent
-    this.socket.emit('combat-event', {
-      code: this.roomCode,
-      eventData: {
-        type: 'take-damage',
-        damage: finalAmount,
-        knockbackX: knockbackX,
-        isKnockup: isKnockup
-      }
-    });
+    // Sync damage event to opponent (skip in bot mode)
+    if (!this.isBotMode) {
+      this.socket.emit('combat-event', {
+        code: this.roomCode,
+        eventData: {
+          type: 'take-damage',
+          damage: finalAmount,
+          knockbackX: knockbackX,
+          isKnockup: isKnockup
+        }
+      });
+    }
 
     return res;
   }
 
   // Initialize and run the fight!
   start() {
+    // Cancel any existing animation loop to prevent double-loop accumulation
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+
+    // Clear pending timeouts from previous match to prevent cross-match state corruption
+    this.pendingTimeouts.forEach(id => clearTimeout(id));
+    this.pendingTimeouts = [];
+
     this.gameActive = false;
     this.matchEnded = false;
     this.matchTimer = 99;
@@ -301,63 +336,82 @@ export class GameEngine {
     // Update local player physics
     this.localPlayer.update(this.groundY, this.canvas.width);
 
-    // Remote player: interpolate toward network target (no extrapolation to avoid rubber-banding)
-    const dx = this.remoteTarget.x - this.remotePlayer.x;
-    const dy = this.remoteTarget.y - this.remotePlayer.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    
-    // Snap if far away (teleport, respawn, etc.), interpolate otherwise
-    if (dist > 100) {
-      this.remotePlayer.x = this.remoteTarget.x;
-      this.remotePlayer.y = this.remoteTarget.y;
-    } else if (dist > 0.5) {
-      this.remotePlayer.x += dx * this.remoteLerpFactor;
-      this.remotePlayer.y += dy * this.remoteLerpFactor;
-    }
+    if (this.isBotMode) {
+      // Bot mode: update remote player physics and AI
+      this.remotePlayer.update(this.groundY, this.canvas.width);
+      
+      if (this.gameActive) {
+        this.remotePlayer.animFrame++;
+        
+        // Generate bot inputs and apply them to remote player
+        this.handleBotInputs();
+        
+        // Process local player inputs
+        this.handleInputs();
+        this.updateProjectiles();
+        this.resolvePlayerCollisions();
+        this.checkBotCombatCollisions();
+        this.checkFrameTriggers();
+      }
+    } else {
+      // Multiplayer mode: interpolate remote player from network
+      const dx = this.remoteTarget.x - this.remotePlayer.x;
+      const dy = this.remoteTarget.y - this.remotePlayer.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      
+      // Snap if far away (teleport, respawn, etc.), interpolate otherwise
+      if (dist > 100) {
+        this.remotePlayer.x = this.remoteTarget.x;
+        this.remotePlayer.y = this.remoteTarget.y;
+      } else if (dist > 0.5) {
+        this.remotePlayer.x += dx * this.remoteLerpFactor;
+        this.remotePlayer.y += dy * this.remoteLerpFactor;
+      }
 
-    if (this.gameActive) {
-      this.remotePlayer.animFrame++;
-      this.handleInputs();
-      this.updateProjectiles();
-      this.resolvePlayerCollisions();
-      this.checkCombatCollisions();
-      this.checkFrameTriggers();
+      if (this.gameActive) {
+        this.remotePlayer.animFrame++;
+        this.handleInputs();
+        this.updateProjectiles();
+        this.resolvePlayerCollisions();
+        this.checkCombatCollisions();
+        this.checkFrameTriggers();
 
-      // Emit local player state sync (throttled to 60fps)
-      const now = performance.now();
-      if (now - this.lastSyncEmitTime >= this.SYNC_EMIT_INTERVAL) {
-        this.lastSyncEmitTime = now;
-        this.socket.emit('sync-state', {
-          code: this.roomCode,
-          state: {
-            x: this.localPlayer.x,
-            y: this.localPlayer.y,
-            vx: this.localPlayer.vx,
-            vy: this.localPlayer.vy,
-            facingLeft: this.localPlayer.facingLeft,
-            
-            health: this.localPlayer.health,
-            energy: this.localPlayer.energy,
-            
-            state: this.localPlayer.state,
-            stateTimer: this.localPlayer.stateTimer,
-            isFrozen: this.localPlayer.isFrozen,
-            freezeTimer: this.localPlayer.freezeTimer,
-            
-            kaiokenActive: this.localPlayer.kaiokenActive,
-            chakraShroudActive: this.localPlayer.chakraShroudActive,
-            nosebleedActive: this.localPlayer.nosebleedActive,
-            sharinganActive: this.localPlayer.sharinganActive,
-            hakiActive: this.localPlayer.hakiActive,
-            enduranceActive: this.localPlayer.enduranceActive,
-            sixEyesActive: this.localPlayer.sixEyesActive,
-            fullCowlActive: this.localPlayer.fullCowlActive,
-            oneForAllActive: this.localPlayer.oneForAllActive,
-            hinokamiActive: this.localPlayer.hinokamiActive,
-            gearSecondActive: this.localPlayer.gearSecondActive,
-            isDead: this.localPlayer.isDead
-          }
-        });
+        // Emit local player state sync (throttled to 60fps)
+        const now = performance.now();
+        if (now - this.lastSyncEmitTime >= this.SYNC_EMIT_INTERVAL) {
+          this.lastSyncEmitTime = now;
+          this.socket.emit('sync-state', {
+            code: this.roomCode,
+            state: {
+              x: this.localPlayer.x,
+              y: this.localPlayer.y,
+              vx: this.localPlayer.vx,
+              vy: this.localPlayer.vy,
+              facingLeft: this.localPlayer.facingLeft,
+              
+              health: this.localPlayer.health,
+              energy: this.localPlayer.energy,
+              
+              state: this.localPlayer.state,
+              stateTimer: this.localPlayer.stateTimer,
+              isFrozen: this.localPlayer.isFrozen,
+              freezeTimer: this.localPlayer.freezeTimer,
+              
+              kaiokenActive: this.localPlayer.kaiokenActive,
+              chakraShroudActive: this.localPlayer.chakraShroudActive,
+              nosebleedActive: this.localPlayer.nosebleedActive,
+              sharinganActive: this.localPlayer.sharinganActive,
+              hakiActive: this.localPlayer.hakiActive,
+              enduranceActive: this.localPlayer.enduranceActive,
+              sixEyesActive: this.localPlayer.sixEyesActive,
+              fullCowlActive: this.localPlayer.fullCowlActive,
+              oneForAllActive: this.localPlayer.oneForAllActive,
+              hinokamiActive: this.localPlayer.hinokamiActive,
+              gearSecondActive: this.localPlayer.gearSecondActive,
+              isDead: this.localPlayer.isDead
+            }
+          });
+        }
       }
     }
 
@@ -368,11 +422,251 @@ export class GameEngine {
     this.renderer.updateEntities();
   }
 
+  // Handle bot AI inputs
+  handleBotInputs() {
+    if (!this.bot || !this.remotePlayer.canAct()) return;
+
+    const botInputs = this.bot.getInputs(this.remotePlayer, this.localPlayer, this.groundY, this.remotePlayer.animFrame, this.canvas.width);
+
+    // Apply bot inputs to remote player (mirrors handleInputs logic)
+    const p = this.remotePlayer;
+
+    // 1. Blocking
+    if (botInputs.block && p.isGrounded) {
+      p.state = 'blocking';
+      this.playSound('block');
+      p.vx = 0;
+      return;
+    } else if (p.state === 'blocking') {
+      p.state = 'idle';
+    }
+
+    // 2. Horizontal movement
+    if (botInputs.left) {
+      p.vx = -p.speed;
+      p.facingLeft = true;
+      p.state = p.isGrounded ? 'running' : p.state;
+    } else if (botInputs.right) {
+      p.vx = p.speed;
+      p.facingLeft = false;
+      p.state = p.isGrounded ? 'running' : p.state;
+    } else {
+      if (p.isGrounded && p.state === 'running') {
+        p.state = 'idle';
+      }
+    }
+
+    // 3. Jump
+    if (botInputs.jump) {
+      if (p.isGrounded) {
+        p.vy = -p.jumpForce;
+        p.isGrounded = false;
+        p.state = 'jumping';
+        p.jumpCount = 1;
+        this.playSound('jump');
+        this.renderer.addParticleExplosion(p.x + p.width/2, this.groundY, '#888', 8, 2);
+      } else if (p.jumpCount < p.maxJumps && p.vy > -5) {
+        p.vy = -p.jumpForce * 0.9;
+        p.jumpCount++;
+        p.state = 'jumping';
+      }
+    }
+
+    // 4. Basic Attack
+    if (botInputs.basic) {
+      p.state = 'basic';
+      p.stateTimer = 15;
+      p.vx = p.facingLeft ? -4 : 4;
+      this.playSound('basic');
+      this.triggerBotBasicAttack();
+      return;
+    }
+
+    // 5. Special Ability 1
+    if (botInputs.m1) {
+      this.castBotSpecialAbility1();
+    }
+
+    // 6. Special Ability 2
+    if (botInputs.m2) {
+      this.castBotSpecialAbility2();
+    }
+  }
+
+  // Bot basic attack hitbox check
+  triggerBotBasicAttack() {
+    const p = this.remotePlayer;
+    p.energy = Math.min(p.maxEnergy, p.energy + 5);
+
+    const hitReach = 40;
+    const hitHeight = 30;
+    const hx = p.facingLeft ? p.x - hitReach : p.x + p.width;
+    const hy = p.y + 20;
+
+    if (this.checkAABBIntersection(hx, hy, hitReach, hitHeight, this.localPlayer.x, this.localPlayer.y, this.localPlayer.width, this.localPlayer.height)) {
+      const dmg = 8;
+      const knockback = p.facingLeft ? -6 : 6;
+      const res = this.localPlayer.takeDamage(dmg, knockback, false, this.remotePlayer);
+      this.renderer.triggerShake(5, 10);
+      this.renderer.addParticleExplosion(hx + hitReach/2, hy + hitHeight/2, '#ffaa00', 10, 4);
+      this.renderer.addFloatingText(this.localPlayer.x, this.localPlayer.y, `-${res.damage}`, '#ff9d00');
+      p.energy = Math.min(p.maxEnergy, p.energy + 10);
+    }
+  }
+
+  // Bot combat collision check (bot attacks damage local player)
+  checkBotCombatCollisions() {
+    const bot = this.remotePlayer;
+    const player = this.localPlayer;
+
+    // Bot Naruto Rasengan Dash
+    if (bot.character === 'naruto' && bot.state === 'm1' && bot.stateTimer > 0) {
+      if (this.checkAABBIntersection(
+        bot.x - 10, bot.y, bot.width + 20, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 20;
+        const knockback = bot.facingLeft ? -10 : 10;
+        const res = player.takeDamage(dmg, knockback, true, bot);
+        this.renderer.triggerShake(10, 15);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#00f0ff', 20, 6);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#00f0ff');
+        bot.state = 'hit';
+        bot.stateTimer = 15;
+        bot.vx = bot.facingLeft ? 5 : -5;
+      }
+    }
+
+    // Bot Sasuke Chidori Rush
+    if (bot.character === 'sasuke' && bot.state === 'm1' && bot.stateTimer > 0) {
+      if (this.checkAABBIntersection(
+        bot.x - 10, bot.y, bot.width + 20, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 18;
+        const knockback = bot.facingLeft ? -8 : 8;
+        const res = player.takeDamage(dmg, knockback, false, bot);
+        this.renderer.triggerShake(8, 12);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#60d0ff', 15, 5);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#60d0ff');
+        bot.state = 'hit';
+        bot.stateTimer = 12;
+        bot.vx = bot.facingLeft ? 4 : -4;
+      }
+    }
+
+    // Bot Zoro Onigiri
+    if (bot.character === 'zoro' && bot.state === 'm1' && bot.stateTimer > 0) {
+      if (this.checkAABBIntersection(
+        bot.x - 15, bot.y, bot.width + 30, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 22;
+        const knockback = bot.facingLeft ? -7 : 7;
+        const res = player.takeDamage(dmg, knockback, true, bot);
+        this.renderer.triggerShake(12, 18);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#00ff80', 15, 5);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#00ff80');
+        bot.state = 'hit';
+        bot.stateTimer = 12;
+        bot.vx = bot.facingLeft ? 3 : -3;
+      }
+    }
+
+    // Bot Deku Detroit Smash
+    if (bot.character === 'deku' && bot.state === 'm2' && bot.stateTimer > 0 && bot.stateTimer < 35) {
+      if (this.checkAABBIntersection(
+        bot.x - 5, bot.y, bot.width + 10, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 25;
+        const knockback = bot.facingLeft ? -12 : 12;
+        const res = player.takeDamage(dmg, knockback, true, bot);
+        this.renderer.triggerShake(15, 20);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#39ff14', 20, 6);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#39ff14');
+        bot.state = 'hit';
+        bot.stateTimer = 15;
+        bot.vx = bot.facingLeft ? 5 : -5;
+      }
+    }
+
+    // Bot Luffy Gatling (continuous hits during m1)
+    if (bot.character === 'luffy' && bot.state === 'm1' && bot.stateTimer > 0 && bot.stateTimer % 5 === 0) {
+      if (this.checkAABBIntersection(
+        bot.x - 30, bot.y, bot.width + 60, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 4;
+        const knockback = bot.facingLeft ? -2 : 2;
+        const res = player.takeDamage(dmg, knockback, false, bot);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#ff6040', 8, 3);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#ff6040');
+      }
+    }
+
+    // Bot Tanjiro Water Breathing
+    if (bot.character === 'tanjiro' && bot.state === 'm1' && bot.stateTimer > 0) {
+      if (this.checkAABBIntersection(
+        bot.x - 20, bot.y, bot.width + 40, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 15;
+        const knockback = bot.facingLeft ? -6 : 6;
+        const res = player.takeDamage(dmg, knockback, false, bot);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#40a0ff', 12, 4);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#40a0ff');
+        bot.state = 'hit';
+        bot.stateTimer = 10;
+      }
+    }
+
+    // Bot Tanjiro Sun Breathing
+    if (bot.character === 'tanjiro' && bot.state === 'm2' && bot.stateTimer > 0) {
+      if (this.checkAABBIntersection(
+        bot.x - 15, bot.y, bot.width + 30, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 20;
+        const knockback = bot.facingLeft ? -8 : 8;
+        const res = player.takeDamage(dmg, knockback, true, bot);
+        this.renderer.triggerShake(10, 15);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#ff8020', 15, 5);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#ff8020');
+        bot.state = 'hit';
+        bot.stateTimer = 12;
+      }
+    }
+
+    // Bot Zoro Pommel Strike
+    if (bot.character === 'zoro' && bot.state === 'm2' && bot.stateTimer > 0) {
+      if (this.checkAABBIntersection(
+        bot.x - 5, bot.y, bot.width + 10, bot.height,
+        player.x, player.y, player.width, player.height
+      )) {
+        const dmg = 12;
+        const knockback = bot.facingLeft ? -5 : 5;
+        const res = player.takeDamage(dmg, knockback, false, bot);
+        this.renderer.addParticleExplosion(player.x + player.width/2, player.y + player.height/2, '#c0ff40', 10, 4);
+        this.renderer.addFloatingText(player.x, player.y, `-${res.damage}`, '#c0ff40');
+        bot.state = 'hit';
+        bot.stateTimer = 10;
+      }
+    }
+
+    // Check if player died
+    if (player.health <= 0 && !this.matchEnded) {
+      this.endMatch('remote');
+    } else if (bot.health <= 0 && !this.matchEnded) {
+      this.endMatch('local');
+    }
+  }
+
   checkFrameTriggers() {
     const p = this.localPlayer;
     if (p.character === 'goku' && p.state === 'm1' && p.stateTimer <= 35 && !p._beamSpawned) {
       p._beamSpawned = true;
-      const beamId = Math.random().toString(36).substr(2, 9);
+      const beamId = Math.random().toString(36).substring(2, 11);
       const beamX = p.facingLeft ? p.x : p.x + p.width;
 
       this.projectiles.push({
@@ -386,16 +680,18 @@ export class GameEngine {
         life: 35
       });
 
-      this.socket.emit('combat-event', {
-        code: this.roomCode,
-        eventData: {
-          type: 'kamehameha-beam',
-          id: beamId,
-          x: beamX,
-          y: p.y + 12,
-          facingLeft: p.facingLeft
-        }
-      });
+      if (!this.isBotMode) {
+        this.socket.emit('combat-event', {
+          code: this.roomCode,
+          eventData: {
+            type: 'kamehameha-beam',
+            id: beamId,
+            x: beamX,
+            y: p.y + 12,
+            facingLeft: p.facingLeft
+          }
+        });
+      }
     }
   }
 
@@ -408,7 +704,7 @@ export class GameEngine {
     // 1. Crouching / Blocking
       if (inputs.block && this.localPlayer.isGrounded) {
         this.localPlayer.state = 'blocking';
-        if (typeof window.playGameSound === 'function') window.playGameSound('block');
+        this.playSound('block');
       this.localPlayer.vx = 0;
       return; // Block other motions
     } else if (this.localPlayer.state === 'blocking') {
@@ -439,7 +735,7 @@ export class GameEngine {
         this.localPlayer.state = 'jumping';
         this.localPlayer.jumpCount = 1;
         inputs.jump = false;
-        if (typeof window.playGameSound === 'function') window.playGameSound('jump');
+        this.playSound('jump');
         
         // Spawn jump dust particles
         this.renderer.addParticleExplosion(this.localPlayer.x + this.localPlayer.width/2, this.groundY, '#888', 8, 2);
@@ -466,7 +762,7 @@ export class GameEngine {
       this.localPlayer.state = 'basic';
       this.localPlayer.stateTimer = 15;
       this.localPlayer.vx = this.localPlayer.facingLeft ? -4 : 4;
-      if (typeof window.playGameSound === 'function') window.playGameSound('basic');
+      this.playSound('basic');
 
       this.triggerBasicAttack();
       return;
@@ -513,450 +809,279 @@ export class GameEngine {
   // SPECIAL ABILITY 1 (E)
   castSpecialAbility1() {
     const p = this.localPlayer;
+    const ABILITY = {
+      goku:      { energyCost: 50, stateTimer: 75, vx: 0, _beamSpawned: false },
+      eleven:    { energyCost: 40, stateTimer: 35, vx: 0 },
+      naruto:    { energyCost: 45, stateTimer: 25, vx: (p) => p.facingLeft ? -15 : 15 },
+      sasuke:    { energyCost: 45, stateTimer: 25, vx: (p) => p.facingLeft ? -14 : 14 },
+      luffy:     { energyCost: 50, stateTimer: 40, vx: 0 },
+      zoro:      { energyCost: 45, stateTimer: 30, vx: 0 },
+      gojo:      { energyCost: 60, stateTimer: 45, vx: 0 },
+      deku:      { energyCost: 40, stateTimer: 20, vx: 0 },
+      tanjiro:   { energyCost: 45, stateTimer: 30, vx: (p) => p.facingLeft ? -12 : 12 }
+    };
+    const cfg = ABILITY[p.character];
+    if (!cfg || p.energy < cfg.energyCost) return;
+    this.applyAbilityConfig(p, cfg);
 
-    // Goku Kamehameha
-    if (p.character === 'goku') {
-      if (p.energy < 50) return;
-      p.energy -= 50;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 75; // 1.25 seconds total state lock
-      p.vx = 0;
-      p._beamSpawned = false;
-    }
-
-    // Eleven Telekinetic Throw
-    if (p.character === 'eleven') {
-      if (p.energy < 40) return;
-      p.energy -= 40;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 35; // Lock during levitation lift
-      p.vx = 0;
-
-      const rockId = Math.random().toString(36).substr(2, 9);
-      const rx = p.facingLeft ? p.x - 30 : p.x + p.width + 10;
-      const ry = this.groundY - 32;
-
-      this.projectiles.push({
-        id: rockId,
-        owner: 1,
-        type: 'rock',
-        x: rx,
-        y: ry,
-        vx: p.facingLeft ? -11 : 11,
-        vy: 0,
-        width: 32,
-        height: 32,
-        hoverTimer: 20, // Levitates briefly
-        life: 90
-      });
-
-      this.socket.emit('combat-event', {
-        code: this.roomCode,
-        eventData: {
-          type: 'tele-rock',
-          id: rockId,
-          x: rx,
-          y: ry,
-          vx: p.facingLeft ? -11 : 11
+    switch (p.character) {
+      case 'goku':
+        p._beamSpawned = false;
+        break;
+      case 'eleven': {
+        const rockId = Math.random().toString(36).substring(2, 11);
+        const rx = p.facingLeft ? p.x - 30 : p.x + p.width + 10;
+        const ry = this.groundY - 32;
+        this.projectiles.push({ id: rockId, owner: 1, type: 'rock', x: rx, y: ry, vx: p.facingLeft ? -11 : 11, vy: 0, width: 32, height: 32, hoverTimer: 20, life: 90 });
+        if (!this.isBotMode) this.socket.emit('combat-event', { code: this.roomCode, eventData: { type: 'tele-rock', id: rockId, x: rx, y: ry, vx: p.facingLeft ? -11 : 11 } });
+        break;
+      }
+      case 'luffy':
+        for (let i = 0; i < 5; i++) {
+          const tid = setTimeout(() => {
+            if (this.matchEnded || p.state !== 'm1') return;
+            const hx = p.facingLeft ? p.x - 30 : p.x + p.width + 10;
+            const hy = this.remotePlayer.y + 20 + Math.sin(i * 0.8) * 15;
+            if (this.checkAABBIntersection(hx, hy, 28, 16, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
+              this.damageOpponent(5, p.facingLeft ? -3 : 3);
+              this.renderer.addParticleExplosion(hx + 14, hy + 8, '#ff6040', 6, 3);
+            }
+          }, i * 6);
+          this.pendingTimeouts.push(tid);
         }
-      });
-    }
-
-    // Naruto Rasengan Dash
-    if (p.character === 'naruto') {
-      if (p.energy < 45) return;
-      p.energy -= 45;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 25;
-      p.vx = p.facingLeft ? -15 : 15;
-    }
-
-    // Sasuke Chidori Rush
-    if (p.character === 'sasuke') {
-      if (p.energy < 45) return;
-      p.energy -= 45;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 25;
-      p.vx = p.facingLeft ? -14 : 14;
-    }
-
-    // Luffy Gum-Gum Gatling
-    if (p.character === 'luffy') {
-      if (p.energy < 50) return;
-      p.energy -= 50;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 40;
-      p.vx = 0;
-
-      // Multi-hit gatling - check hitbox against opponent's current position per hit
-      for (let i = 0; i < 5; i++) {
-        const delay = i * 6;
-        const tid = setTimeout(() => {
-          if (this.matchEnded || p.state !== 'm1') return;
-          const hx = p.facingLeft ? p.x - 30 : p.x + p.width + 10;
-          const hy = this.remotePlayer.y + 20 + Math.sin(i * 0.8) * 15;
-          if (this.checkAABBIntersection(hx, hy, 28, 16, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
-            this.damageOpponent(5, p.facingLeft ? -3 : 3);
-            this.renderer.addParticleExplosion(hx + 14, hy + 8, '#ff6040', 6, 3);
-          }
-        }, delay);
-        this.pendingTimeouts.push(tid);
+        break;
+      case 'zoro':
+        for (let i = 0; i < 3; i++) {
+          const tid = setTimeout(() => {
+            if (this.matchEnded || p.state !== 'm1') return;
+            const hx = p.facingLeft ? p.x - 40 : p.x + p.width + 10;
+            const hy = p.y + i * 20;
+            if (this.checkAABBIntersection(hx, hy, 50, 20, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
+              this.damageOpponent(8, p.facingLeft ? -8 : 8, true);
+              this.renderer.triggerShake(6, 10);
+              this.renderer.addParticleExplosion(hx + 25, hy + 10, '#c0d0e0', 8, 4);
+              this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, `-8`, '#a0b0c0');
+            }
+          }, i * 8);
+          this.pendingTimeouts.push(tid);
+        }
+        break;
+      case 'gojo': {
+        const beamId = Math.random().toString(36).substring(2, 11);
+        const bx = p.facingLeft ? p.x - 20 : p.x + p.width;
+        const by = p.y + 10;
+        this.projectiles.push({ id: beamId, owner: 1, type: 'hollow-purple', x: bx, y: by, facingLeft: p.facingLeft, height: 40, life: 30 });
+        if (!this.isBotMode) this.socket.emit('combat-event', { code: this.roomCode, eventData: { type: 'hollow-purple', id: beamId, x: bx, y: by, facingLeft: p.facingLeft } });
+        break;
       }
-    }
-
-    // Zoro Onigiri (triple slash)
-    if (p.character === 'zoro') {
-      if (p.energy < 45) return;
-      p.energy -= 45;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 30;
-      p.vx = 0;
-
-      // 3 diagonal slashes as projectiles
-      for (let i = 0; i < 3; i++) {
-        const tid = setTimeout(() => {
-          if (this.matchEnded || p.state !== 'm1') return;
-          const hx = p.facingLeft ? p.x - 40 : p.x + p.width + 10;
-          const hy = p.y + i * 20;
-          if (this.checkAABBIntersection(hx, hy, 50, 20, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
-            this.damageOpponent(8, p.facingLeft ? -8 : 8, true);
-            this.renderer.triggerShake(6, 10);
-            this.renderer.addParticleExplosion(hx + 25, hy + 10, '#c0d0e0', 8, 4);
-            this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, `-8`, '#a0b0c0');
-          }
-        }, i * 8);
-        this.pendingTimeouts.push(tid);
-      }
-    }
-
-    // Gojo Hollow Purple
-    if (p.character === 'gojo') {
-      if (p.energy < 60) return;
-      p.energy -= 60;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 45;
-      p.vx = 0;
-
-      // Massive beam projectile
-      const beamId = Math.random().toString(36).substr(2, 9);
-      const bx = p.facingLeft ? p.x - 20 : p.x + p.width;
-      const by = p.y + 10;
-
-      this.projectiles.push({
-        id: beamId,
-        owner: 1,
-        type: 'hollow-purple',
-        x: bx,
-        y: by,
-        facingLeft: p.facingLeft,
-        height: 40,
-        life: 30
-      });
-
-      this.socket.emit('combat-event', {
-        code: this.roomCode,
-        eventData: { type: 'hollow-purple', id: beamId, x: bx, y: by, facingLeft: p.facingLeft }
-      });
-    }
-
-    // Deku Full Cowl (self-buff for 8 seconds)
-    if (p.character === 'deku') {
-      if (p.energy < 40) return;
-      p.energy -= 40;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 20;
-      p.vx = 0;
-      p.fullCowlActive = true;
-      p.speed = 7.5;
-
-      // End Full Cowl after 8 seconds
-      const cid = setTimeout(() => {
-        p.fullCowlActive = false;
-        p.speed = 5.5;
-      }, 8000);
-      this.pendingTimeouts.push(cid);
-    }
-
-    // Tanjiro Water Breathing (dash with water trail)
-    if (p.character === 'tanjiro') {
-      if (p.energy < 45) return;
-      p.energy -= 45;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm1';
-      p.stateTimer = 30;
-      p.vx = p.facingLeft ? -12 : 12;
+      case 'deku':
+        p.fullCowlActive = true;
+        p.speed = 7.5;
+        const cid = setTimeout(() => { p.fullCowlActive = false; p.speed = 5.5; }, 8000);
+        this.pendingTimeouts.push(cid);
+        break;
     }
   }
 
   // SPECIAL ABILITY 2 (Q)
   castSpecialAbility2() {
     const p = this.localPlayer;
+    const ABILITY = {
+      goku:      { energyCost: 30, stateTimer: 10, vx: 0 },
+      eleven:    { energyCost: 40, stateTimer: 30, vx: 0 },
+      naruto:    { energyCost: 35, stateTimer: 15, vx: 0 },
+      sasuke:    { energyCost: 35, stateTimer: 25, vx: 0 },
+      luffy:     { energyCost: 40, stateTimer: 15, vx: 0 },
+      zoro:      { energyCost: 35, stateTimer: 20, vx: (p) => p.facingLeft ? -6 : 6 },
+      gojo:      { energyCost: 45, stateTimer: 15, vx: 0 },
+      deku:      { energyCost: 45, stateTimer: 25, vx: (p) => p.facingLeft ? -10 : 10 },
+      tanjiro:   { energyCost: 50, stateTimer: 30, vx: 0 }
+    };
+    const cfg = ABILITY[p.character];
+    if (!cfg || p.energy < cfg.energyCost) return;
+    this.applyAbilityConfig(p, cfg);
 
-    // Goku Instant Transmission
-    if (p.character === 'goku') {
-      if (p.energy < 30) return;
-      p.energy -= 30;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 10;
-      p.vx = 0;
-
-      // Teleport sparks at start
-      this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#00f0ff', 15, 3);
-      
-      // Teleport behind opponent
-      p.x = this.remotePlayer.x + (this.remotePlayer.facingLeft ? 50 : -50);
-      p.facingLeft = this.remotePlayer.x < p.x;
-
-      // Teleport sparks at end
-      this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#00f0ff', 15, 3);
-      this.renderer.triggerShake(3, 5);
-    }
-
-    // Eleven Psychic Freeze
-    if (p.character === 'eleven') {
-      if (p.energy < 40) return;
-      p.energy -= 40;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 30;
-      p.vx = 0;
-
-      // Spawn psychic wave ring
-      this.renderer.triggerShake(6, 15);
-      
-      // Expanding visual particle circles
-      for (let r = 0; r < 360; r += 20) {
-        const rad = r * Math.PI / 180;
-        this.renderer.addParticle({
-          x: p.x + p.width/2,
-          y: p.y + p.height/2,
-          vx: Math.cos(rad) * 6,
-          vy: Math.sin(rad) * 6,
-          size: 5,
-          color: '#bd00ff',
-          glow: true,
-          maxLife: 20
-        });
-      }
-
-      // Check range to freeze opponent
-      const distance = Math.hypot((p.x + p.width/2) - (this.remotePlayer.x + this.remotePlayer.width/2), (p.y + p.height/2) - (this.remotePlayer.y + this.remotePlayer.height/2));
-      if (distance < 200) {
-        const res = this.damageOpponent(10, p.facingLeft ? -4 : 4);
-        this.remotePlayer.isFrozen = true;
-        this.remotePlayer.freezeTimer = 65; // Freeze for ~1 second
-
-        this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, 'FROZEN!', '#00f0ff');
-      }
-    }
-
-    // Naruto Shadow Clone
-    if (p.character === 'naruto') {
-      if (p.energy < 35) return;
-      p.energy -= 35;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 15;
-      
-      const cloneId = Math.random().toString(36).substr(2, 9);
-      const cx = p.x;
-      const cy = p.y;
-      const cvx = p.facingLeft ? -9 : 9;
-
-      // Spawn clone locally
-      this.projectiles.push({
-        id: cloneId,
-        owner: 1,
-        type: 'clone',
-        x: cx,
-        y: cy,
-        vx: cvx,
-        vy: 0,
-        width: 44,
-        height: 76,
-        life: 60
-      });
-
-      // Spawn clone smoke particles
-      this.renderer.addParticleExplosion(cx + p.width/2, cy + p.height/2, '#eaeaea', 10, 2);
-
-      this.socket.emit('combat-event', {
-        code: this.roomCode,
-        eventData: {
-          type: 'shadow-clone',
-          id: cloneId,
-          x: cx,
-          y: cy,
-          vx: cvx
+    switch (p.character) {
+      case 'goku':
+        this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#00f0ff', 15, 3);
+        p.x = this.remotePlayer.x + (this.remotePlayer.facingLeft ? 50 : -50);
+        p.facingLeft = this.remotePlayer.x < p.x;
+        this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#00f0ff', 15, 3);
+        this.renderer.triggerShake(3, 5);
+        break;
+      case 'eleven':
+        this.renderer.triggerShake(6, 15);
+        for (let r = 0; r < 360; r += 20) {
+          const rad = r * Math.PI / 180;
+          this.renderer.addParticle({ x: p.x + p.width/2, y: p.y + p.height/2, vx: Math.cos(rad) * 6, vy: Math.sin(rad) * 6, size: 5, color: '#bd00ff', glow: true, maxLife: 20 });
         }
-      });
-    }
-
-    // Sasuke Fireball Jutsu
-    if (p.character === 'sasuke') {
-      if (p.energy < 35) return;
-      p.energy -= 35;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 25;
-      p.vx = 0;
-
-      const fireballId = Math.random().toString(36).substr(2, 9);
-      const fx = p.facingLeft ? p.x - 20 : p.x + p.width + 10;
-      const fy = p.y + 20;
-
-      this.projectiles.push({
-        id: fireballId,
-        owner: 1,
-        type: 'fireball',
-        x: fx,
-        y: fy,
-        vx: p.facingLeft ? -8 : 8,
-        vy: 0,
-        width: 20,
-        height: 20,
-        life: 50
-      });
-
-      this.socket.emit('combat-event', {
-        code: this.roomCode,
-        eventData: { type: 'fireball', id: fireballId, x: fx, y: fy, vx: p.facingLeft ? -8 : 8 }
-      });
-    }
-
-    // Luffy Gear Second (speed + damage buff for 5 seconds)
-    if (p.character === 'luffy') {
-      if (p.energy < 40) return;
-      p.energy -= 40;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 15;
-      p.gearSecondActive = true;
-      p.speed = 8.0;
-
-      this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#ff6080', 12, 3);
-
-      const gid = setTimeout(() => {
-        p.gearSecondActive = false;
-        p.speed = 5.5;
-      }, 5000);
-      this.pendingTimeouts.push(gid);
-    }
-
-    // Zoro Pommel Strike (close-range heavy hit)
-    if (p.character === 'zoro') {
-      if (p.energy < 35) return;
-      p.energy -= 35;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 20;
-      p.vx = p.facingLeft ? -6 : 6;
-
-      // Heavy hit check
-      const hx = p.facingLeft ? p.x - 30 : p.x + p.width;
-      const hy = p.y;
-      if (this.checkAABBIntersection(hx, hy, 40, p.height, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
-        this.damageOpponent(15, p.facingLeft ? -10 : 10, true);
-        this.renderer.triggerShake(8, 12);
-        this.renderer.addParticleExplosion(hx + 20, hy + 38, '#c0d0e0', 12, 5);
-        this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, '-15', '#a0b0c0');
+        if (Math.hypot((p.x + p.width/2) - (this.remotePlayer.x + this.remotePlayer.width/2), (p.y + p.height/2) - (this.remotePlayer.y + this.remotePlayer.height/2)) < 200) {
+          this.damageOpponent(10, p.facingLeft ? -4 : 4);
+          this.remotePlayer.isFrozen = true;
+          this.remotePlayer.freezeTimer = 65;
+          this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, 'FROZEN!', '#00f0ff');
+        }
+        break;
+      case 'naruto': {
+        const cloneId = Math.random().toString(36).substring(2, 11);
+        const cvx = p.facingLeft ? -9 : 9;
+        this.projectiles.push({ id: cloneId, owner: 1, type: 'clone', x: p.x, y: p.y, vx: cvx, vy: 0, width: 44, height: 76, life: 60 });
+        this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#eaeaea', 10, 2);
+        if (!this.isBotMode) this.socket.emit('combat-event', { code: this.roomCode, eventData: { type: 'shadow-clone', id: cloneId, x: p.x, y: p.y, vx: cvx } });
+        break;
       }
-    }
-
-    // Gojo Infinity (auto-dodge for 3 seconds)
-    if (p.character === 'gojo') {
-      if (p.energy < 45) return;
-      p.energy -= 45;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 15;
-      p.isFrozen = true;
-      p.freezeTimer = 90; // 1.5 seconds of invulnerability
-
-      this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#80d0ff', 20, 4);
-      this.renderer.addFloatingText(p.x, p.y, 'INFINITY!', '#80d0ff');
-    }
-
-    // Deku Detroit Smash (charged punch with leap)
-    if (p.character === 'deku') {
-      if (p.energy < 45) return;
-      p.energy -= 45;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
-
-      p.state = 'm2';
-      p.stateTimer = 25;
-      p.vx = p.facingLeft ? -10 : 10;
-      p.vy = -8;
-
-      // Smash damage on contact
-      const smx = p.facingLeft ? p.x - 30 : p.x + p.width;
-      const smy = p.y;
-      if (this.checkAABBIntersection(smx, smy, 50, p.height + 20, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
-        const dmg = p.oneForAllActive ? 25 : 18;
-        this.damageOpponent(dmg, p.facingLeft ? -10 : 10, true);
-        this.renderer.triggerShake(10, 15);
-        this.renderer.addParticleExplosion(smx + 25, smy + 38, '#40ff40', 15, 5);
-        this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, `-${dmg}`, '#40ff40');
+      case 'sasuke': {
+        const fireballId = Math.random().toString(36).substring(2, 11);
+        const fx = p.facingLeft ? p.x - 20 : p.x + p.width + 10;
+        const fy = p.y + 20;
+        this.projectiles.push({ id: fireballId, owner: 1, type: 'fireball', x: fx, y: fy, vx: p.facingLeft ? -8 : 8, vy: 0, width: 20, height: 20, life: 50 });
+        if (!this.isBotMode) this.socket.emit('combat-event', { code: this.roomCode, eventData: { type: 'fireball', id: fireballId, x: fx, y: fy, vx: p.facingLeft ? -8 : 8 } });
+        break;
       }
+      case 'luffy':
+        p.gearSecondActive = true;
+        p.speed = 8.0;
+        this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#ff6080', 12, 3);
+        const gid = setTimeout(() => { p.gearSecondActive = false; p.speed = 5.5; }, 5000);
+        this.pendingTimeouts.push(gid);
+        break;
+      case 'zoro': {
+        const hx = p.facingLeft ? p.x - 30 : p.x + p.width;
+        const hy = p.y;
+        if (this.checkAABBIntersection(hx, hy, 40, p.height, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
+          this.damageOpponent(15, p.facingLeft ? -10 : 10, true);
+          this.renderer.triggerShake(8, 12);
+          this.renderer.addParticleExplosion(hx + 20, hy + 38, '#c0d0e0', 12, 5);
+          this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, '-15', '#a0b0c0');
+        }
+        break;
+      }
+      case 'gojo':
+        p.isFrozen = true;
+        p.freezeTimer = 90;
+        this.renderer.addParticleExplosion(p.x + p.width/2, p.y + p.height/2, '#80d0ff', 20, 4);
+        this.renderer.addFloatingText(p.x, p.y, 'INFINITY!', '#80d0ff');
+        break;
+      case 'deku': {
+        p.vy = -8;
+        const smx = p.facingLeft ? p.x - 30 : p.x + p.width;
+        const smy = p.y;
+        if (this.checkAABBIntersection(smx, smy, 50, p.height + 20, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
+          const dmg = p.oneForAllActive ? 25 : 18;
+          this.damageOpponent(dmg, p.facingLeft ? -10 : 10, true);
+          this.renderer.triggerShake(10, 15);
+          this.renderer.addParticleExplosion(smx + 25, smy + 38, '#40ff40', 15, 5);
+          this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, `-${dmg}`, '#40ff40');
+        }
+        break;
+      }
+      case 'tanjiro':
+        if (Math.hypot((p.x + p.width/2) - (this.remotePlayer.x + this.remotePlayer.width/2), (p.y + p.height/2) - (this.remotePlayer.y + this.remotePlayer.height/2)) < 120) {
+          this.damageOpponent(20, p.facingLeft ? -6 : 6, true);
+          this.renderer.triggerShake(8, 12);
+          this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, '-20', '#ff6020');
+        }
+        for (let r = 0; r < 360; r += 15) {
+          const rad = r * Math.PI / 180;
+          this.renderer.addParticle({ x: p.x + p.width/2, y: p.y + p.height/2, vx: Math.cos(rad) * 5, vy: Math.sin(rad) * 5, size: 4, color: r % 30 === 0 ? '#ffcc40' : '#ff6020', glow: true, maxLife: 25 });
+        }
+        break;
     }
+  }
 
-    // Tanjiro Sun Breathing (AOE fire attack)
-    if (p.character === 'tanjiro') {
-      if (p.energy < 50) return;
-      p.energy -= 50;
-      if (typeof window.playGameSound === 'function') window.playGameSound('special');
+  // Bot special ability 1
+  castBotSpecialAbility1() {
+    const p = this.remotePlayer;
+    const ABILITY = {
+      goku:      { energyCost: 50, stateTimer: 75, vx: 0 },
+      eleven:    { energyCost: 40, stateTimer: 35, vx: 0 },
+      naruto:    { energyCost: 45, stateTimer: 30, vx: (p) => p.facingLeft ? -12 : 12 },
+      sasuke:    { energyCost: 40, stateTimer: 25, vx: (p) => p.facingLeft ? -14 : 14 },
+      luffy:     { energyCost: 50, stateTimer: 40, vx: 0 },
+      zoro:      { energyCost: 35, stateTimer: 20, vx: (p) => p.facingLeft ? -10 : 10 },
+      gojo:      { energyCost: 60, stateTimer: 60, vx: 0 },
+      deku:      { energyCost: 45, stateTimer: 50, vx: 0 },
+      tanjiro:   { energyCost: 40, stateTimer: 35, vx: (p) => p.facingLeft ? -8 : 8 }
+    };
+    const cfg = ABILITY[p.character];
+    if (!cfg || p.energy < cfg.energyCost) return;
+    this.applyAbilityConfig(p, cfg);
 
-      p.state = 'm2';
-      p.stateTimer = 30;
-      p.vx = 0;
-
-      // AOE damage in radius
-      const dist = Math.hypot((p.x + p.width/2) - (this.remotePlayer.x + this.remotePlayer.width/2), (p.y + p.height/2) - (this.remotePlayer.y + this.remotePlayer.height/2));
-      if (dist < 120) {
-        this.damageOpponent(20, p.facingLeft ? -6 : 6, true);
-        this.renderer.triggerShake(8, 12);
-        this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, '-20', '#ff6020');
+    switch (p.character) {
+      case 'goku': {
+        p._beamSpawned = false;
+        const beamId = Math.random().toString(36).substring(2, 11);
+        const beamX = p.facingLeft ? p.x : p.x + p.width;
+        this.projectiles.push({ id: beamId, owner: 2, type: 'kamehameha', x: beamX, y: p.y + 12, height: 28, facingLeft: p.facingLeft, life: 35 });
+        break;
       }
-
-      // Fire particles in a circle
-      for (let r = 0; r < 360; r += 15) {
-        const rad = r * Math.PI / 180;
-        this.renderer.addParticle({
-          x: p.x + p.width/2,
-          y: p.y + p.height/2,
-          vx: Math.cos(rad) * 5,
-          vy: Math.sin(rad) * 5,
-          size: 4,
-          color: r % 30 === 0 ? '#ffcc40' : '#ff6020',
-          glow: true,
-          maxLife: 25
-        });
+      case 'eleven': {
+        const rockId = Math.random().toString(36).substring(2, 11);
+        this.projectiles.push({ id: rockId, owner: 2, type: 'rock', x: p.facingLeft ? p.x - 30 : p.x + p.width + 10, y: this.groundY - 32, vx: p.facingLeft ? -11 : 11, vy: 0, width: 32, height: 32, hoverTimer: 20, life: 90 });
+        break;
       }
+      case 'gojo': {
+        const beamId = Math.random().toString(36).substring(2, 11);
+        this.projectiles.push({ id: beamId, owner: 2, type: 'hollow-purple', x: p.facingLeft ? p.x : p.x + p.width, y: p.y + 5, facingLeft: p.facingLeft, height: 40, life: 30 });
+        break;
+      }
+      case 'deku':
+        p.fullCowlActive = true;
+        p.speed = 7.5;
+        const cid = setTimeout(() => { p.fullCowlActive = false; p.speed = 5.5; }, 8000);
+        this.pendingTimeouts.push(cid);
+        break;
+    }
+  }
+
+  // Bot special ability 2
+  castBotSpecialAbility2() {
+    const p = this.remotePlayer;
+    const ABILITY = {
+      goku:      { energyCost: 30, stateTimer: 15, vx: 0 },
+      eleven:    { energyCost: 50, stateTimer: 40, vx: 0 },
+      naruto:    { energyCost: 40, stateTimer: 25, vx: 0 },
+      sasuke:    { energyCost: 35, stateTimer: 30, vx: 0 },
+      luffy:     { energyCost: 35, stateTimer: 20, vx: 0 },
+      zoro:      { energyCost: 30, stateTimer: 18, vx: (p) => p.facingLeft ? -6 : 6 },
+      gojo:      { energyCost: 40, stateTimer: 25, vx: 0 },
+      deku:      { energyCost: 55, stateTimer: 40, vx: (p) => p.facingLeft ? -15 : 15 },
+      tanjiro:   { energyCost: 45, stateTimer: 35, vx: (p) => p.facingLeft ? -10 : 10 }
+    };
+    const cfg = ABILITY[p.character];
+    if (!cfg || p.energy < cfg.energyCost) return;
+    this.applyAbilityConfig(p, cfg);
+
+    switch (p.character) {
+      case 'goku':
+        p.x = this.localPlayer.facingLeft ? this.localPlayer.x + 60 : this.localPlayer.x - 60;
+        p.x = Math.max(20, Math.min(this.canvas.width - p.width - 20, p.x));
+        p.facingLeft = this.localPlayer.x > p.x;
+        break;
+      case 'eleven':
+        this.localPlayer.isFrozen = true;
+        this.localPlayer.freezeTimer = 60;
+        break;
+      case 'naruto': {
+        const cloneId = Math.random().toString(36).substring(2, 11);
+        this.projectiles.push({ id: cloneId, owner: 2, type: 'clone', x: p.x, y: p.y, vx: p.facingLeft ? -5 : 5, vy: 0, width: 44, height: 76, life: 60 });
+        break;
+      }
+      case 'sasuke': {
+        const fireId = Math.random().toString(36).substring(2, 11);
+        this.projectiles.push({ id: fireId, owner: 2, type: 'fireball', x: p.facingLeft ? p.x - 10 : p.x + p.width + 10, y: p.y + 15, vx: p.facingLeft ? -8 : 8, vy: 0, width: 20, height: 20, life: 50 });
+        break;
+      }
+      case 'luffy':
+        p.gearSecondActive = true;
+        p.speed = 8.0;
+        const gid = setTimeout(() => { p.gearSecondActive = false; p.speed = 5.5; }, 5000);
+        this.pendingTimeouts.push(gid);
+        break;
+      case 'gojo':
+        this.localPlayer.isFrozen = true;
+        this.localPlayer.freezeTimer = 45;
+        break;
     }
   }
 
@@ -966,17 +1091,24 @@ export class GameEngine {
       const proj = this.projectiles[i];
       proj.life--;
 
+      // Remove offscreen projectiles early to save CPU
+      if (proj.x < -300 || proj.x > this.canvas.width + 300) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
       // 1. KAMEHAMEHA BEAM
       if (proj.type === 'kamehameha') {
         // Continuous hit checks against opponent
         // Beam stretches full screen in its direction
         let hit = false;
+        const kHitTarget = proj.owner === 1 ? this.remotePlayer : this.localPlayer;
         
         if (proj.facingLeft) {
           // Relies on player position
           const bx = 0;
           const bw = proj.x;
-          hit = this.checkAABBIntersection(bx, proj.y, bw, proj.height, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height);
+          hit = this.checkAABBIntersection(bx, proj.y, bw, proj.height, kHitTarget.x, kHitTarget.y, kHitTarget.width, kHitTarget.height);
           
           // Spawn continuous beam trail sparks
           if (proj.life % 2 === 0) {
@@ -992,7 +1124,7 @@ export class GameEngine {
         } else {
           const bx = proj.x;
           const bw = this.canvas.width - proj.x;
-          hit = this.checkAABBIntersection(bx, proj.y, bw, proj.height, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height);
+          hit = this.checkAABBIntersection(bx, proj.y, bw, proj.height, kHitTarget.x, kHitTarget.y, kHitTarget.width, kHitTarget.height);
           
           if (proj.life % 2 === 0) {
             this.renderer.addParticle({
@@ -1018,7 +1150,7 @@ export class GameEngine {
           } else {
             // Remote beam hit effects (damage comes via combat event)
             this.renderer.triggerShake(4, 5);
-            this.renderer.addParticleExplosion(this.localPlayer.x + this.localPlayer.width/2, this.localPlayer.y + this.localPlayer.height/2, '#00f0ff', 6, 3);
+            this.renderer.addParticleExplosion(kHitTarget.x + kHitTarget.width/2, kHitTarget.y + kHitTarget.height/2, '#00f0ff', 6, 3);
           }
         }
       }
@@ -1062,13 +1194,15 @@ export class GameEngine {
             this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, `-${res.damage}`, '#bd00ff');
             
             proj.life = 0; // Destroy rock
-            this.socket.emit('combat-event', {
-              code: this.roomCode,
-              eventData: {
-                type: 'destroy-projectile',
-                id: proj.id
-              }
-            });
+            if (!this.isBotMode) {
+              this.socket.emit('combat-event', {
+                code: this.roomCode,
+                eventData: {
+                  type: 'destroy-projectile',
+                  id: proj.id
+                }
+              });
+            }
           }
         }
       }
@@ -1097,13 +1231,15 @@ export class GameEngine {
           this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, `-${res.damage}`, '#ff6200');
 
           proj.life = 0; // disappear
-          this.socket.emit('combat-event', {
-            code: this.roomCode,
-            eventData: {
-              type: 'destroy-projectile',
-              id: proj.id
-            }
-          });
+          if (!this.isBotMode) {
+            this.socket.emit('combat-event', {
+              code: this.roomCode,
+              eventData: {
+                type: 'destroy-projectile',
+                id: proj.id
+              }
+            });
+          }
         }
       }
 
@@ -1132,10 +1268,12 @@ export class GameEngine {
           this.renderer.addParticleExplosion(proj.x + proj.width/2, proj.y + proj.height/2, '#ff6020', 12, 4);
           this.renderer.addFloatingText(this.remotePlayer.x, this.remotePlayer.y, `-${res.damage}`, '#ff6020');
           proj.life = 0;
-          this.socket.emit('combat-event', {
-            code: this.roomCode,
-            eventData: { type: 'destroy-projectile', id: proj.id }
-          });
+          if (!this.isBotMode) {
+            this.socket.emit('combat-event', {
+              code: this.roomCode,
+              eventData: { type: 'destroy-projectile', id: proj.id }
+            });
+          }
         }
       }
 
@@ -1143,16 +1281,17 @@ export class GameEngine {
       else if (proj.type === 'hollow-purple') {
         // Beam stretches full screen
         let hit = false;
+        const hpHitTarget = proj.owner === 1 ? this.remotePlayer : this.localPlayer;
         if (proj.facingLeft) {
           const bx = 0;
           const bw = proj.x;
-          if (this.checkAABBIntersection(bx, proj.y, bw, proj.height, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
+          if (this.checkAABBIntersection(bx, proj.y, bw, proj.height, hpHitTarget.x, hpHitTarget.y, hpHitTarget.width, hpHitTarget.height)) {
             hit = true;
           }
         } else {
           const bx = proj.x;
           const bw = this.canvas.width - proj.x;
-          if (this.checkAABBIntersection(bx, proj.y, bw, proj.height, this.remotePlayer.x, this.remotePlayer.y, this.remotePlayer.width, this.remotePlayer.height)) {
+          if (this.checkAABBIntersection(bx, proj.y, bw, proj.height, hpHitTarget.x, hpHitTarget.y, hpHitTarget.width, hpHitTarget.height)) {
             hit = true;
           }
         }
@@ -1185,13 +1324,17 @@ export class GameEngine {
   // Prevent characters walking directly through each other
   // Only push the local player - remote position is controlled by network
   resolvePlayerCollisions() {
-    const dist = Math.abs(this.localPlayer.x - this.remotePlayer.x);
-    if (dist < 32) {
+    const dx = Math.abs(this.localPlayer.x - this.remotePlayer.x);
+    const dy = Math.abs(this.localPlayer.y - this.remotePlayer.y);
+    // Only push apart horizontally when both are at similar heights
+    if (dx < 32 && dy < 40) {
       if (this.localPlayer.x < this.remotePlayer.x) {
         this.localPlayer.x = this.remotePlayer.x - 32;
       } else {
         this.localPlayer.x = this.remotePlayer.x + this.localPlayer.width;
       }
+      // Clamp to arena bounds
+      this.localPlayer.x = Math.max(0, Math.min(this.canvas.width - this.localPlayer.width, this.localPlayer.x));
     }
   }
 
@@ -1229,7 +1372,7 @@ export class GameEngine {
     if (this.matchEnded) return;
     this.matchEnded = true;
     this.gameActive = false;
-    if (typeof window.playGameSound === 'function') window.playGameSound('ko');
+    this.playSound('ko');
 
     if (this.timerInterval) clearInterval(this.timerInterval);
 
@@ -1244,11 +1387,11 @@ export class GameEngine {
 
     // Trigger rematch panel popup after 2 seconds
     const endTimeout = setTimeout(() => {
-      let winText = 'DRAW GAME!';
+      let winText = 'DRAW!';
       if (winner === 'local') {
-        winText = `${this.localPlayer.character.toUpperCase()} WINS!`;
+        winText = 'YOU WIN!';
       } else if (winner === 'remote') {
-        winText = `${this.remotePlayer.character.toUpperCase()} WINS!`;
+        winText = 'YOU LOSE!';
       }
 
       document.getElementById('endWinnerText').innerText = winText;
@@ -1463,7 +1606,9 @@ export class GameEngine {
     this.pendingTimeouts = [];
     // Cleanup controls event listeners
     this.controls.destroy();
-    if (this._onOpponentSync) this.socket.off('opponent-sync', this._onOpponentSync);
-    if (this._onOpponentCombatEvent) this.socket.off('opponent-combat-event', this._onOpponentCombatEvent);
+    if (!this.isBotMode) {
+      if (this._onOpponentSync) this.socket.off('opponent-sync', this._onOpponentSync);
+      if (this._onOpponentCombatEvent) this.socket.off('opponent-combat-event', this._onOpponentCombatEvent);
+    }
   }
 }

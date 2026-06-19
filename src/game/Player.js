@@ -44,7 +44,6 @@ export class Player {
     this.energy = 0;
     this.maxEnergy = 100;
     this.facingLeft = playerNumber === 2; // P2 starts facing left
-    this.isFlinching = false;
     this.isFrozen = false;
     this.freezeTimer = 0;
     this.isDead = false;
@@ -97,7 +96,6 @@ export class Player {
       this.stateTimer--;
       if (this.stateTimer <= 0) {
         this.state = 'idle';
-        this.isFlinching = false;
       }
     }
 
@@ -206,7 +204,7 @@ export class Player {
   }
 
   // Trigger taking damage
-  takeDamage(amount, knockbackX, isKnockup = false) {
+  takeDamage(amount, knockbackX, isKnockup = false, attacker = null) {
     if (this.isDead) return { damage: 0, hit: false };
 
     // Tanjiro Hinokami Kagura: one-time auto-dodge
@@ -222,8 +220,9 @@ export class Player {
       finalAmount = Math.floor(amount * 0.7);
     }
 
-    // Luffy Haki: attacks ignore block below 40% HP
-    if (this.state === 'blocking' && !this.hakiActive) {
+    // Luffy Haki: attacks ignore block below 40% HP (check attacker's Haki, not defender's)
+    const attackerHasHaki = attacker && attacker.hakiActive;
+    if (this.state === 'blocking' && !attackerHasHaki) {
       this.health = Math.max(0, this.health - Math.floor(finalAmount * 0.2));
       this.vx += knockbackX * 0.3;
       this.energy += Math.floor(finalAmount * 0.4);
@@ -252,14 +251,13 @@ export class Player {
       this.vy = isKnockup ? -8 : -4;
     } else {
       this.state = 'hit';
-      this.isFlinching = true;
       this.stateTimer = 18; // 18 frames of hit stun
       this.vx = knockbackX;
       this.vy = isKnockup ? -7 : -2.5;
       this.isGrounded = false;
     }
 
-    return { damage: amount, hit: true };
+    return { damage: finalAmount, hit: true };
   }
 
   // Draw the procedural pixel art character
@@ -868,7 +866,7 @@ export class Player {
       ctx.shadowColor = '#80d0ff';
       ctx.fillStyle = '#c0e8ff';
       for (let i = 0; i < 4; i++) {
-        ctx.fillRect(dx + 50 + Math.random() * 8, dy + 20 + Math.random() * 14, 3, 3);
+        ctx.fillRect(dx + 50 + (Math.sin(this.animFrame * 0.5 + i * 1.7) * 4 + 4), dy + 20 + (Math.cos(this.animFrame * 0.4 + i * 2.1) * 7 + 7), 3, 3);
       }
       ctx.restore();
     } else {
@@ -1237,8 +1235,8 @@ export class Player {
       ctx.lineWidth = 2;
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
-        ctx.moveTo(dx + 56 + Math.random() * 8, dy + 20 + Math.random() * 16);
-        ctx.lineTo(dx + 62 + Math.random() * 10, dy + 24 + Math.random() * 10);
+        ctx.moveTo(dx + 56 + (Math.sin(this.animFrame * 0.6 + i * 2.3) * 4 + 4), dy + 20 + (Math.cos(this.animFrame * 0.5 + i * 1.9) * 8 + 8));
+        ctx.lineTo(dx + 62 + (Math.sin(this.animFrame * 0.7 + i * 1.5) * 5 + 5), dy + 24 + (Math.cos(this.animFrame * 0.4 + i * 2.7) * 5 + 5));
         ctx.stroke();
       }
       ctx.restore();
@@ -1291,11 +1289,11 @@ export class Player {
       ctx.shadowBlur = 10;
       ctx.shadowColor = '#40ff40';
       for (let i = 0; i < 5; i++) {
-        const lx = dx + Math.random() * 44;
-        const ly = dy + Math.random() * 76;
+        const lx = dx + (Math.sin(this.animFrame * 0.2 + i * 1.3) * 22 + 22);
+        const ly = dy + (Math.cos(this.animFrame * 0.15 + i * 1.7) * 38 + 38);
         ctx.beginPath();
         ctx.moveTo(lx, ly);
-        ctx.lineTo(lx + (Math.random() * 12 - 6), ly + 8 + Math.random() * 8);
+        ctx.lineTo(lx + (Math.sin(this.animFrame * 0.3 + i) * 6), ly + 8 + (Math.cos(this.animFrame * 0.25 + i) * 4 + 4));
         ctx.stroke();
       }
       ctx.restore();

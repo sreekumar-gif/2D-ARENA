@@ -15,6 +15,13 @@ export class Controls {
       m2: false
     };
 
+    // Track which source set each directional input (to avoid cross-source conflicts)
+    this.inputSource = {
+      left: null,  // 'keyboard' | 'touch' | null
+      right: null,
+      block: null
+    };
+
     // Setup active state variables
     this.isTouchDevice = false;
 
@@ -78,14 +85,23 @@ export class Controls {
   handleKey(key, isDown) {
     const k = key.toLowerCase();
 
-    // Movement mappings
-    if (k === 'a' || key === 'ArrowLeft') this.inputs.left = isDown;
-    if (k === 'd' || key === 'ArrowRight') this.inputs.right = isDown;
+    // Movement mappings — track source to prevent cross-input conflicts
+    if (k === 'a' || key === 'ArrowLeft') {
+      if (isDown) { this.inputs.left = true; this.inputSource.left = 'keyboard'; }
+      else if (this.inputSource.left === 'keyboard') { this.inputs.left = false; this.inputSource.left = null; }
+    }
+    if (k === 'd' || key === 'ArrowRight') {
+      if (isDown) { this.inputs.right = true; this.inputSource.right = 'keyboard'; }
+      else if (this.inputSource.right === 'keyboard') { this.inputs.right = false; this.inputSource.right = null; }
+    }
     if (k === 'w' || key === 'ArrowUp' || key === ' ') this.inputs.jump = isDown;
 
     // Combat mappings
     if (k === 'f') this.inputs.basic = isDown;
-    if (k === 'r') this.inputs.block = isDown;
+    if (k === 'r') {
+      if (isDown) { this.inputs.block = true; this.inputSource.block = 'keyboard'; }
+      else if (this.inputSource.block === 'keyboard') { this.inputs.block = false; this.inputSource.block = null; }
+    }
 
     // Special attack mappings
     if (k === 'e') this.inputs.m1 = isDown;
@@ -183,23 +199,34 @@ export class Controls {
       joyHandle.style.transform = `translate(${moveX}px, ${moveY}px)`;
 
       // Map to digital joystick movements
-      // Horizontal threshold
+      // Horizontal threshold — only set if not already controlled by keyboard
       if (moveX < -15) {
-        this.inputs.left = true;
+        if (this.inputSource.left !== 'keyboard') {
+          this.inputs.left = true;
+          this.inputSource.left = 'touch';
+        }
         this.inputs.right = false;
+        this.inputSource.right = null;
       } else if (moveX > 15) {
-        this.inputs.right = true;
+        if (this.inputSource.right !== 'keyboard') {
+          this.inputs.right = true;
+          this.inputSource.right = 'touch';
+        }
         this.inputs.left = false;
+        this.inputSource.left = null;
       } else {
-        this.inputs.left = false;
-        this.inputs.right = false;
+        if (this.inputSource.left === 'touch') { this.inputs.left = false; this.inputSource.left = null; }
+        if (this.inputSource.right === 'touch') { this.inputs.right = false; this.inputSource.right = null; }
       }
 
       // Vertical threshold (for crouching/blocking)
       if (moveY > 20) {
-        this.inputs.block = true;
+        if (this.inputSource.block !== 'keyboard') {
+          this.inputs.block = true;
+          this.inputSource.block = 'touch';
+        }
       } else {
-        this.inputs.block = false;
+        if (this.inputSource.block === 'touch') { this.inputs.block = false; this.inputSource.block = null; }
       }
     };
     window.addEventListener('touchmove', this._onTouchMove);

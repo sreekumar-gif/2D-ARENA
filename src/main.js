@@ -501,6 +501,11 @@ let playerNumber = null;
 let selectedCharacter = null;
 let energyRegenInterval = null;
 let rematchRequested = false;
+let isBotMode = false;
+let botDifficulty = 'medium';
+let joinPollTimeout = null;
+let createPollTimeout = null;
+const PLAYABLE_CHARS = ['goku', 'naruto', 'luffy'];
 
 // ---- DOM References ----
 const screens = {
@@ -512,7 +517,8 @@ const screens = {
 
 const overlays = {
   end: document.getElementById('screenEndOverlay'),
-  disconnect: document.getElementById('screenDisconnectOverlay')
+  disconnect: document.getElementById('screenDisconnectOverlay'),
+  difficulty: document.getElementById('screenDifficulty')
 };
 
 // ---- Screen Transition ----
@@ -561,6 +567,11 @@ function connectSocket() {
 
   socket.on('reconnect', (attempt) => {
     console.log('[Socket] Reconnected after', attempt, 'attempts');
+    // Update game engine's socket reference if a game is active
+    if (gameEngine && !gameEngine.isBotMode) {
+      gameEngine.socket = socket;
+      gameEngine.initSocketListeners();
+    }
   });
 
   socket.on('reconnect_error', (err) => {
@@ -661,6 +672,7 @@ function connectSocket() {
 
   socket.on('opponent-disconnected', () => {
     try {
+      stopEnergyRegen();
       if (gameEngine) {
         gameEngine.destroy();
         gameEngine = null;
@@ -708,13 +720,14 @@ function initMenuHandlers() {
   document.getElementById('btnCreateRoom').addEventListener('click', () => {
     if (!socket || !socket.connected) connectSocket();
     // Small delay to ensure connection is established
+    if (createPollTimeout) clearTimeout(createPollTimeout);
     let attempts = 0;
     const maxAttempts = 50;
     const tryCreate = () => {
       if (socket.connected) {
         socket.emit('create-room');
       } else if (++attempts < maxAttempts) {
-        setTimeout(tryCreate, 200);
+        createPollTimeout = setTimeout(tryCreate, 200);
       } else {
         document.getElementById('joinErrorMessage').innerText = 'Connection timed out. Please try again.';
       }
@@ -725,7 +738,7 @@ function initMenuHandlers() {
   // Join Room
   document.getElementById('btnJoinRoom').addEventListener('click', () => {
     const code = document.getElementById('inputRoomCode').value.trim();
-    if (code.length !== 4) {
+    if (!/^\d{4}$/.test(code)) {
       document.getElementById('joinErrorMessage').innerText = 'Please enter a valid 4-digit code.';
       setTimeout(() => {
         document.getElementById('joinErrorMessage').innerText = '';
@@ -733,13 +746,14 @@ function initMenuHandlers() {
       return;
     }
     if (!socket || !socket.connected) connectSocket();
+    if (joinPollTimeout) clearTimeout(joinPollTimeout);
     let attempts = 0;
     const maxAttempts = 50;
     const tryJoin = () => {
       if (socket.connected) {
         socket.emit('join-room', code);
       } else if (++attempts < maxAttempts) {
-        setTimeout(tryJoin, 200);
+        joinPollTimeout = setTimeout(tryJoin, 200);
       } else {
         document.getElementById('joinErrorMessage').innerText = 'Connection timed out. Please try again.';
       }
@@ -775,13 +789,45 @@ function initMenuHandlers() {
       }).catch(() => {});
     }
   });
+
+  // VS Bot button — show difficulty picker
+  document.getElementById('btnVsBot').addEventListener('click', () => {
+    overlays.difficulty.classList.add('active');
+  });
+
+  // Difficulty selection
+  document.querySelectorAll('.difficulty-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      botDifficulty = btn.getAttribute('data-difficulty');
+      isBotMode = true;
+      overlays.difficulty.classList.remove('active');
+      selectedCharacter = null;
+      resetCharSelectUI();
+      playerNumber = 1;
+
+      // Update P2 box label for bot mode
+      const p2Tag = document.querySelector('.p2-tag');
+      if (p2Tag) p2Tag.innerText = 'BOT';
+      const p2Status = document.getElementById('p2ReadyStatus');
+      if (p2Status) {
+        p2Status.innerText = 'Waiting...';
+        p2Status.classList.remove('ready-locked');
+      }
+
+      showScreen('charSelect');
+    });
+  });
+
+  // Cancel difficulty selector
+  document.getElementById('btnCancelDifficulty').addEventListener('click', () => {
+    overlays.difficulty.classList.remove('active');
+  });
 }
 
 // ---- Character Select Handlers ----
 function initCharSelectHandlers() {
   const charCards = document.querySelectorAll('.char-card');
   const lockBtn = document.getElementById('btnLockIn');
-  const detailsPanel = document.getElementById('charDetailsPanel');
 
   charCards.forEach(card => {
     card.addEventListener('click', () => {
@@ -795,16 +841,8 @@ function initCharSelectHandlers() {
 
       selectedCharacter = charKey;
 
-      // Update details panel
-      const data = CHARACTER_DATA[charKey];
-      document.getElementById('detailsName').innerText = data.name;
-      document.getElementById('detailsDesc').innerText = data.desc;
-      document.getElementById('detailsBasic').innerText = data.basic;
-      document.getElementById('detailsM1').innerText = data.m1;
-      document.getElementById('detailsM2').innerText = data.m2;
-      document.getElementById('detailsPassive').innerText = data.passive;
-
       // Update own preview box
+      const data = CHARACTER_DATA[charKey];
       const previewEl = playerNumber === 1
         ? document.getElementById('p1Preview')
         : document.getElementById('p2Preview');
@@ -818,8 +856,10 @@ function initCharSelectHandlers() {
       // Enable lock button
       lockBtn.disabled = false;
 
-      // Emit selection to server
-      socket.emit('select-character', { code: roomCode, character: charKey });
+      // Emit selection to server (skip in bot mode)
+      if (!isBotMode) {
+        socket.emit('select-character', { code: roomCode, character: charKey });
+      }
     });
   });
 
@@ -838,18 +878,47 @@ function initCharSelectHandlers() {
     statusEl.innerText = 'LOCKED IN!';
     statusEl.classList.add('ready-locked');
 
-    socket.emit('player-ready', { code: roomCode });
+    if (isBotMode) {
+      // Bot mode: pick random bot character and start immediately
+      const charKeys = PLAYABLE_CHARS;
+      let botChar;
+      do {
+        botChar = charKeys[Math.floor(Math.random() * charKeys.length)];
+      } while (botChar === selectedCharacter);
+
+      // Show bot selection on P2 side
+      const botData = CHARACTER_DATA[botChar];
+      const p2Preview = document.getElementById('p2Preview');
+      const p2Name = document.getElementById('p2PreviewName');
+      const p2Status = document.getElementById('p2ReadyStatus');
+      p2Preview.innerHTML = `<div class="char-card-avatar ${botChar}-avatar-pixel" style="width:90px;height:110px;"></div>`;
+      p2Name.innerText = botData.name.toUpperCase();
+      p2Status.innerText = 'LOCKED IN!';
+      p2Status.classList.add('ready-locked');
+
+      // Pick random stage
+      const stages = ['tournament-of-power', 'valley-of-the-end', 'upside-down'];
+      const stage = stages[Math.floor(Math.random() * stages.length)];
+
+      // Start game after short delay
+      setTimeout(() => {
+        startBotGame(selectedCharacter, botChar, stage);
+      }, 800);
+    } else {
+      socket.emit('player-ready', { code: roomCode });
+    }
   });
 
   // Back to Menu
   document.getElementById('btnBackToLobby').addEventListener('click', () => {
-    if (socket) {
+    if (!isBotMode && socket) {
       socket.disconnect();
       socket = null;
     }
     roomCode = null;
     playerNumber = null;
     selectedCharacter = null;
+    isBotMode = false;
     showScreen('menu');
   });
 }
@@ -858,6 +927,10 @@ function initCharSelectHandlers() {
 function resetCharSelectUI() {
   // Clear selections
   document.querySelectorAll('.char-card').forEach(c => c.classList.remove('selected'));
+
+  // Reset P2 tag back to default
+  const p2Tag = document.querySelector('.p2-tag');
+  if (p2Tag) p2Tag.innerText = 'PLAYER 2';
 
   // Reset previews
   ['p1Preview', 'p2Preview'].forEach(id => {
@@ -880,15 +953,6 @@ function resetCharSelectUI() {
   } else {
     lockBtn.innerText = 'LOCK IN CHAMPION';
   }
-
-  // Reset details to default (Goku)
-  const goku = CHARACTER_DATA.goku;
-  document.getElementById('detailsName').innerText = goku.name;
-  document.getElementById('detailsDesc').innerText = goku.desc;
-  document.getElementById('detailsBasic').innerText = goku.basic;
-  document.getElementById('detailsM1').innerText = goku.m1;
-  document.getElementById('detailsM2').innerText = goku.m2;
-  document.getElementById('detailsPassive').innerText = goku.passive;
 }
 
 // ---- Start Game ----
@@ -931,9 +995,62 @@ function startGame(players, stage) {
   canvas.height = 540;
 
   // Create GameEngine
-  gameEngine = new GameEngine(canvas, socket, roomCode, playerNumber, p1Data.character, p2Data.character, stage);
-  gameEngine.start();
-  startEnergyRegen();
+  try {
+    if (gameEngine) {
+      gameEngine.destroy();
+      gameEngine = null;
+    }
+    gameEngine = new GameEngine(canvas, socket, roomCode, playerNumber, p1Data.character, p2Data.character, stage, false, null, playSound);
+    gameEngine.start();
+    startEnergyRegen();
+  } catch (err) {
+    console.error('[Game] Failed to start game:', err);
+    showScreen('menu');
+  }
+}
+
+// ---- Start Bot Game ----
+function startBotGame(p1Char, p2Char, stage) {
+  // Set HUD names
+  document.getElementById('hudP1Name').innerText = `${CHARACTER_DATA[p1Char].name.toUpperCase()} (YOU)`;
+  document.getElementById('hudP2Name').innerText = `${CHARACTER_DATA[p2Char].name.toUpperCase()} (BOT)`;
+  document.getElementById('hudRoomCode').innerText = `VS BOT - ${botDifficulty.toUpperCase()}`;
+
+  // Reset HP/Energy bars
+  ['hudP1Hp', 'hudP1HpDelay', 'hudP2Hp', 'hudP2HpDelay'].forEach(id => {
+    document.getElementById(id).style.width = '100%';
+  });
+  ['hudP1Energy', 'hudP2Energy'].forEach(id => {
+    document.getElementById(id).style.width = '0%';
+  });
+  document.getElementById('hudP1HpText').innerText = '100 / 100';
+  document.getElementById('hudP2HpText').innerText = '100 / 100';
+
+  // Hide game banner initially
+  const banner = document.getElementById('gameBanner');
+  banner.className = 'game-banner';
+
+  // Switch to game screen
+  showScreen('game');
+
+  // Resize canvas
+  const canvas = document.getElementById('gameCanvas');
+  canvas.width = 960;
+  canvas.height = 540;
+
+  // Create GameEngine in bot mode (socket = null, isBotMode = true)
+  try {
+    if (gameEngine) {
+      gameEngine.destroy();
+      gameEngine = null;
+    }
+    gameEngine = new GameEngine(canvas, null, 'BOT', 1, p1Char, p2Char, stage, true, botDifficulty, playSound);
+    gameEngine.start();
+    startEnergyRegen();
+  } catch (err) {
+    console.error('[Game] Failed to start bot game:', err);
+    showScreen('menu');
+  }
 }
 
 // ---- End Screen Handlers ----
@@ -941,8 +1058,27 @@ function initEndScreenHandlers() {
   document.getElementById('btnRematch').addEventListener('click', () => {
     const btnText = document.getElementById('rematchBtnText');
 
+    if (isBotMode) {
+      // Bot mode: go back to character select
+      overlays.end.classList.remove('active');
+      stopEnergyRegen();
+      if (gameEngine) {
+        gameEngine.destroy();
+        gameEngine = null;
+      }
+      rematchRequested = false;
+      document.getElementById('rematchBtnText').innerText = 'REQUEST REMATCH';
+      document.getElementById('rematchStatusMsg').innerText = '';
+
+      selectedCharacter = null;
+      resetCharSelectUI();
+      const p2Tag = document.querySelector('.p2-tag');
+      if (p2Tag) p2Tag.innerText = 'BOT';
+      showScreen('charSelect');
+      return;
+    }
+
     if (btnText.innerText === 'ACCEPT REMATCH') {
-      // Opponent already requested — accept
       socket.emit('rematch-accept', { code: roomCode });
       return;
     }
@@ -962,13 +1098,14 @@ function initEndScreenHandlers() {
       gameEngine.destroy();
       gameEngine = null;
     }
-    if (socket) {
+    if (!isBotMode && socket) {
       socket.disconnect();
       socket = null;
     }
     roomCode = null;
     playerNumber = null;
     selectedCharacter = null;
+    isBotMode = false;
     rematchRequested = false;
     document.getElementById('rematchBtnText').innerText = 'REQUEST REMATCH';
     document.getElementById('rematchStatusMsg').innerText = '';
@@ -995,6 +1132,23 @@ function initBackgroundParticles() {
   const container = document.getElementById('bgParticles');
   const particleCount = 25;
 
+  // Single style block for all keyframes
+  let keyframesCSS = '';
+  for (let i = 0; i < particleCount; i++) {
+    const drift = Math.random() * 40 - 20;
+    keyframesCSS += `
+      @keyframes floatUp${i} {
+        0% { transform: translateY(0) translateX(0); opacity: 0; }
+        10% { opacity: 0.6; }
+        90% { opacity: 0.3; }
+        100% { transform: translateY(-100vh) translateX(${drift}px); opacity: 0; }
+      }
+    `;
+  }
+  const style = document.createElement('style');
+  style.textContent = keyframesCSS;
+  document.head.appendChild(style);
+
   for (let i = 0; i < particleCount; i++) {
     const dot = document.createElement('div');
     const size = Math.random() * 4 + 2;
@@ -1002,7 +1156,6 @@ function initBackgroundParticles() {
     const duration = Math.random() * 20 + 15;
     const delay = Math.random() * 10;
     const color = Math.random() > 0.5 ? '#ffaa00' : '#ff3300';
-    const drift = Math.random() * 40 - 20;
 
     dot.style.cssText = `
       position: absolute;
@@ -1017,18 +1170,6 @@ function initBackgroundParticles() {
       animation: floatUp${i} ${duration}s ${delay}s infinite linear;
     `;
     container.appendChild(dot);
-
-    // Create unique keyframes per particle with individual drift
-    const keyframeStyle = document.createElement('style');
-    keyframeStyle.textContent = `
-      @keyframes floatUp${i} {
-        0% { transform: translateY(0) translateX(0); opacity: 0; }
-        10% { opacity: 0.6; }
-        90% { opacity: 0.3; }
-        100% { transform: translateY(-100vh) translateX(${drift}px); opacity: 0; }
-      }
-    `;
-    document.head.appendChild(keyframeStyle);
   }
 }
 
@@ -1036,15 +1177,24 @@ function initBackgroundParticles() {
 function startEnergyRegen() {
   stopEnergyRegen(); // Clear any existing interval first
   energyRegenInterval = setInterval(() => {
-    if (gameEngine && gameEngine.gameActive && !gameEngine.matchEnded) {
-      const lp = gameEngine.localPlayer;
-      if (lp && !lp.isDead && lp.energy < lp.maxEnergy) {
-        // Gojo Six Eyes: faster energy regen below 35% HP
-        const regenAmount = (lp.character === 'gojo' && lp.sixEyesActive) ? 2 : 1;
-        lp.energy = Math.min(lp.maxEnergy, lp.energy + regenAmount);
+    if (!gameEngine || !gameEngine.gameActive || gameEngine.matchEnded) return;
+
+    // Local player energy regen
+    const lp = gameEngine.localPlayer;
+    if (lp && !lp.isDead && lp.energy < lp.maxEnergy) {
+      const regenAmount = (lp.character === 'gojo' && lp.sixEyesActive) ? 2 : 1;
+      lp.energy = Math.min(lp.maxEnergy, lp.energy + regenAmount);
+    }
+
+    // Bot energy regen (in bot mode)
+    if (gameEngine.isBotMode) {
+      const rp = gameEngine.remotePlayer;
+      if (rp && !rp.isDead && rp.energy < rp.maxEnergy) {
+        const regenAmount = (rp.character === 'gojo' && rp.sixEyesActive) ? 2 : 1;
+        rp.energy = Math.min(rp.maxEnergy, rp.energy + regenAmount);
       }
     }
-  }, 250); // +1 energy every 250ms = ~4/sec (Gojo: +2 = ~8/sec with Six Eyes)
+  }, 250);
 }
 
 function stopEnergyRegen() {
@@ -1053,9 +1203,6 @@ function stopEnergyRegen() {
     energyRegenInterval = null;
   }
 }
-
-// Make sound system available globally for GameEngine
-window.playGameSound = playSound;
 
 // ---- Initialize Everything ----
 function init() {

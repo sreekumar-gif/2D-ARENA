@@ -99,11 +99,13 @@ function checkRateLimit(socketId, event) {
 // Clean up rate limit entries periodically
 setInterval(() => {
   const now = Date.now();
+  const keysToDelete = [];
   for (const [key, entry] of rateLimits.entries()) {
     if (now - entry.windowStart > 10000) {
-      rateLimits.delete(key);
+      keysToDelete.push(key);
     }
   }
+  keysToDelete.forEach(k => rateLimits.delete(k));
 }, 30000);
 
 // Clean up abandoned rooms (rooms with only 1 player older than 5 minutes)
@@ -120,8 +122,10 @@ setInterval(() => {
 // Helper to generate 4-digit code
 function generateRoomCode() {
   let code;
+  let attempts = 0;
   do {
     code = Math.floor(1000 + Math.random() * 9000).toString();
+    if (++attempts > 100) return null;
   } while (rooms.has(code));
   return code;
 }
@@ -218,6 +222,12 @@ io.on('connection', (socket) => {
       energy: 0
     });
     
+    // Guard against race condition: if two clients joined simultaneously, roll back
+    if (room.players.length > 2) {
+      room.players.pop();
+      return socket.emit('join-failed', 'Room filled up.');
+    }
+    
     socket.join(cleanCode);
     
     socket.emit('room-joined', { code: cleanCode, playerNumber: 2 });
@@ -262,6 +272,7 @@ io.on('connection', (socket) => {
   socket.on('player-ready', ({ code }) => {
     if (!checkRateLimit(socket.id, 'player-ready')) return;
     if (!code) return;
+    if (!isValidRoomCode(code)) return;
 
     const room = rooms.get(code);
     if (!room) return;
@@ -412,6 +423,10 @@ io.on('connection', (socket) => {
     const room = rooms.get(code);
     if (!room) return;
 
+    // Validate sender is in this room
+    const sender = room.players.find(p => p.id === socket.id);
+    if (!sender) return;
+
     // Only allow rematch request when game was active (match ended)
     if (!room.gameState.active) return;
 
@@ -433,6 +448,10 @@ io.on('connection', (socket) => {
 
     const room = rooms.get(code);
     if (!room) return;
+
+    // Validate sender is in this room
+    const sender = room.players.find(p => p.id === socket.id);
+    if (!sender) return;
 
     // Only allow accept if game has ended (rematch-request already set active=false)
     if (room.gameState.active) return;

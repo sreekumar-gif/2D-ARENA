@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>2d_arena - 1v1 Multiplayer</title>
   <!-- SEO & Icons -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta name="description" content="An intense 1v1 real-time multiplayer pixel-art fighting game. Choose your favorite anime, movie, and web series characters and battle in the browser!">
   <!-- Google Fonts for premium retro-modern look -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -46,6 +47,15 @@
             </button>
           </div>
           <div id="joinErrorMessage" class="error-msg"></div>
+
+          <div class="divider">
+            <span>OR</span>
+          </div>
+
+          <button id="btnVsBot" class="btn btn-secondary btn-glow">
+            <span class="btn-text">VS BOT</span>
+            <span class="btn-subtext">Fight against the computer</span>
+          </button>
         </div>
       </div>
 
@@ -105,7 +115,7 @@
             </div>
 
             <!-- Eleven Card -->
-            <div class="char-card glass" data-char="eleven">
+            <div class="char-card glass disabled" data-char="eleven">
               <div class="char-card-avatar" id="face-eleven"></div>
               <div class="char-card-info">
                 <h3>ELEVEN</h3>
@@ -123,7 +133,7 @@
             </div>
 
             <!-- Sasuke Card -->
-            <div class="char-card glass" data-char="sasuke">
+            <div class="char-card glass disabled" data-char="sasuke">
               <div class="char-card-avatar" id="face-sasuke"></div>
               <div class="char-card-info">
                 <h3>SASUKE</h3>
@@ -141,7 +151,7 @@
             </div>
 
             <!-- Zoro Card -->
-            <div class="char-card glass" data-char="zoro">
+            <div class="char-card glass disabled" data-char="zoro">
               <div class="char-card-avatar" id="face-zoro"></div>
               <div class="char-card-info">
                 <h3>ZORO</h3>
@@ -150,7 +160,7 @@
             </div>
 
             <!-- Gojo Card -->
-            <div class="char-card glass" data-char="gojo">
+            <div class="char-card glass disabled" data-char="gojo">
               <div class="char-card-avatar" id="face-gojo"></div>
               <div class="char-card-info">
                 <h3>GOJO</h3>
@@ -159,7 +169,7 @@
             </div>
 
             <!-- Deku Card -->
-            <div class="char-card glass" data-char="deku">
+            <div class="char-card glass disabled" data-char="deku">
               <div class="char-card-avatar" id="face-deku"></div>
               <div class="char-card-info">
                 <h3>DEKU</h3>
@@ -168,24 +178,12 @@
             </div>
 
             <!-- Tanjiro Card -->
-            <div class="char-card glass" data-char="tanjiro">
+            <div class="char-card glass disabled" data-char="tanjiro">
               <div class="char-card-avatar" id="face-tanjiro"></div>
               <div class="char-card-info">
                 <h3>TANJIRO</h3>
                 <span class="char-origin">Demon Slayer</span>
               </div>
-            </div>
-          </div>
-          
-          <!-- Character Description Panel -->
-          <div class="char-details glass" id="charDetailsPanel">
-            <h3 id="detailsName">Goku</h3>
-            <p id="detailsDesc">A legendary Saiyan warrior with unmatched speed and energy attacks.</p>
-            <div class="details-moves">
-              <div class="move"><span class="move-key">BASIC (LMB)</span> <span class="move-name" id="detailsBasic">Saiyan Punch</span></div>
-              <div class="move"><span class="move-key">SPECIAL 1 (E)</span> <span class="move-name" id="detailsM1">Kamehameha</span></div>
-              <div class="move"><span class="move-key">SPECIAL 2 (Q)</span> <span class="move-name" id="detailsM2">Instant Transmission</span></div>
-              <div class="move"><span class="move-key">PASSIVE</span> <span class="move-name" id="detailsPassive">Kaioken (Low Health Power-up)</span></div>
             </div>
           </div>
         </div>
@@ -285,9 +283,8 @@
     <!-- 5. END SCREEN / MATCH RESULT OVERLAY -->
     <div id="screenEndOverlay" class="screen-overlay">
       <div class="glass card end-card">
-        <h2 id="endWinnerText">PLAYER 1 WINS!</h2>
-        <p class="end-subtext">Outstanding combat execution in the pixel arena!</p>
-        
+        <h2 id="endWinnerText">YOU WIN!</h2>
+
         <div class="end-actions">
           <button id="btnRematch" class="btn btn-primary btn-glow">
             <span id="rematchBtnText">REQUEST REMATCH</span>
@@ -304,6 +301,28 @@
         <h2>OPPONENT LEFT</h2>
         <p>The other fighter disconnected or closed their browser tab. The room has been closed.</p>
         <button id="btnDisconnectExit" class="btn btn-primary">RETURN TO MENU</button>
+      </div>
+    </div>
+
+    <!-- Bot Difficulty Selector Overlay -->
+    <div id="screenDifficulty" class="screen-overlay">
+      <div class="glass card difficulty-card">
+        <h2>SELECT DIFFICULTY</h2>
+        <div class="difficulty-options">
+          <button class="btn btn-primary difficulty-btn" data-difficulty="easy">
+            <span class="btn-text">EASY</span>
+            <span class="btn-subtext">Relaxed AI, slow reactions</span>
+          </button>
+          <button class="btn btn-secondary difficulty-btn" data-difficulty="medium">
+            <span class="btn-text">MEDIUM</span>
+            <span class="btn-subtext">Balanced challenge</span>
+          </button>
+          <button class="btn btn-danger difficulty-btn" data-difficulty="hard">
+            <span class="btn-text">HARD</span>
+            <span class="btn-subtext">Aggressive, fast reactions</span>
+          </button>
+        </div>
+        <button id="btnCancelDifficulty" class="btn btn-secondary">BACK</button>
       </div>
     </div>
 
