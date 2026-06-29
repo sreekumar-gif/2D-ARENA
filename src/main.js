@@ -16,15 +16,6 @@ const CHARACTER_DATA = {
     m2: 'Instant Transmission',
     passive: 'Kaioken (Speed boost below 40% HP)'
   },
-  eleven: {
-    name: 'Eleven',
-    origin: 'Stranger Things',
-    desc: 'A telekinetic powerhouse who can crush enemies with her mind and freeze them in place.',
-    basic: 'Psychic Strike',
-    m1: 'Telekinetic Throw',
-    m2: 'Psychic Freeze',
-    passive: 'Nosebleed (Powerful but costs health awareness)'
-  },
   naruto: {
     name: 'Naruto',
     origin: 'Naruto Shippuden',
@@ -32,16 +23,7 @@ const CHARACTER_DATA = {
     basic: 'Shinobi Strike',
     m1: 'Rasengan Dash',
     m2: 'Shadow Clone',
-    passive: 'Nine-Tails Chakra (Power boost below 35% HP)'
-  },
-  sasuke: {
-    name: 'Sasuke',
-    origin: 'Naruto Shippuden',
-    desc: 'A prodigy Uchiha wielding lightning and fire style jutsu with Sharingan precision.',
-    basic: 'Chidori Strike',
-    m1: 'Chidori Rush',
-    m2: 'Fireball Jutsu',
-    passive: 'Sharingan (Counter-attack on hit below 30% HP)'
+    passive: 'Nine-Tails Chakra (Speed boost below 35% HP)'
   },
   luffy: {
     name: 'Luffy',
@@ -51,42 +33,6 @@ const CHARACTER_DATA = {
     m1: 'Gum-Gum Gatling',
     m2: 'Gear Second',
     passive: 'Haki (Attacks ignore block below 40% HP)'
-  },
-  zoro: {
-    name: 'Zoro',
-    origin: 'One Piece',
-    desc: 'A master swordsman who fights with three blades and an iron will.',
-    basic: 'Sword Slash',
-    m1: 'Onigiri',
-    m2: 'Pommel Strike',
-    passive: 'Endurance (Damage reduction below 25% HP)'
-  },
-  gojo: {
-    name: 'Gojo',
-    origin: 'Jujutsu Kaisen',
-    desc: 'The strongest jujutsu sorcerer with Infinity and Limitless cursed techniques.',
-    basic: 'Cursed Strike',
-    m1: 'Hollow Purple',
-    m2: 'Infinity',
-    passive: 'Six Eyes (Faster energy regen below 35% HP)'
-  },
-  deku: {
-    name: 'Deku',
-    origin: 'My Hero Academia',
-    desc: 'A heroic underdog wielding One For All to deliver devastating smashes.',
-    basic: 'Delaware Smash',
-    m1: 'Full Cowl',
-    m2: 'Detroit Smash',
-    passive: 'One For All (Damage boost below 30% HP)'
-  },
-  tanjiro: {
-    name: 'Tanjiro',
-    origin: 'Demon Slayer',
-    desc: 'A demon slayer with Water Breathing mastery and a keen sense of smell.',
-    basic: 'Nichirin Slash',
-    m1: 'Water Breathing',
-    m2: 'Sun Breathing',
-    passive: 'Hinokami Kagura (Auto-dodge once below 25% HP)'
   }
 };
 
@@ -252,228 +198,164 @@ function playSound(type) {
 }
 
 // ---- Draw Character Faces on Selection Grid ----
-function drawCharFaces() {
-  const faces = {
+const CHAR_FACE_FNS = {
     goku: (ctx) => {
-      // Spiky black hair
+      const drawSpike = (x1, y1, x2, y2, x3, y3) => {
+        ctx.fillStyle = '#050508';
+        ctx.beginPath();
+        ctx.moveTo(x1 - 1, y1 - 1);
+        ctx.lineTo(x2, y2 - 2);
+        ctx.lineTo(x3 + 1, y3 + 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#16161a';
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x3, y3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#4b4c52';
+        ctx.beginPath();
+        ctx.moveTo(x1 + 1, y1 + 1);
+        ctx.lineTo(x2, y2 + 1);
+        ctx.lineTo((x1 + x3) / 2, (y1 + y3) / 2);
+        ctx.closePath();
+        ctx.fill();
+      };
+      // Hair base block
       ctx.fillStyle = '#16161a';
-      ctx.fillRect(4, 0, 24, 8);
-      ctx.fillRect(2, 2, 4, 8);
-      ctx.fillRect(26, 2, 4, 8);
-      ctx.fillRect(8, -2, 4, 6);
-      ctx.fillRect(16, -4, 4, 8);
-      ctx.fillRect(22, -2, 4, 6);
+      ctx.fillRect(6, 0, 20, 8);
+      ctx.fillStyle = '#0a0a0d';
+      ctx.fillRect(6, 6, 20, 2);
+      ctx.fillStyle = '#4b4c52';
+      ctx.fillRect(6, 0, 20, 2);
+      // Left spike
+      drawSpike(8, 8, 1, 0, 12, 0);
+      // Top central spike
+      drawSpike(10, 2, 16, -6, 22, 2);
+      // Right spike
+      drawSpike(24, 8, 31, 0, 20, 0);
       // Face
       ctx.fillStyle = '#ffd0a1';
       ctx.fillRect(6, 8, 20, 18);
+      ctx.fillStyle = '#e0a972';
+      ctx.fillRect(6, 22, 20, 4);
       // Orange gi collar
       ctx.fillStyle = '#ff5b00';
       ctx.fillRect(6, 26, 20, 6);
+      ctx.fillStyle = '#c43d00';
+      ctx.fillRect(6, 30, 20, 2);
+      // Blue sash
+      ctx.fillStyle = '#003cff';
+      ctx.fillRect(8, 26, 16, 3);
       // Eyes
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(10, 14, 5, 4);
+      ctx.fillRect(18, 14, 5, 4);
       ctx.fillStyle = '#222';
-      ctx.fillRect(10, 14, 4, 4);
-      ctx.fillRect(18, 14, 4, 4);
+      ctx.fillRect(12, 14, 2, 4);
+      ctx.fillRect(20, 14, 2, 4);
       // Mouth
       ctx.fillStyle = '#c08060';
       ctx.fillRect(14, 21, 4, 2);
     },
-    eleven: (ctx) => {
-      // Brown hair (buzzcut)
-      ctx.fillStyle = '#6a4a2a';
-      ctx.fillRect(6, 2, 20, 8);
-      // Face
-      ctx.fillStyle = '#f5d0a9';
-      ctx.fillRect(6, 8, 20, 18);
-      // Pink dress
-      ctx.fillStyle = '#ff88aa';
-      ctx.fillRect(6, 26, 20, 8);
-      // Eyes (intense)
-      ctx.fillStyle = '#88ccff';
-      ctx.fillRect(10, 14, 4, 5);
-      ctx.fillRect(18, 14, 4, 5);
-      // Nosebleed
-      ctx.fillStyle = '#cc3333';
-      ctx.fillRect(15, 18, 2, 4);
-    },
     naruto: (ctx) => {
-      // Yellow spiky hair
-      ctx.fillStyle = '#f0c020';
-      ctx.fillRect(4, 0, 24, 8);
-      ctx.fillRect(2, 2, 4, 6);
-      ctx.fillRect(26, 2, 4, 6);
-      ctx.fillRect(10, -2, 4, 6);
-      ctx.fillRect(18, -2, 4, 6);
+      const drawSpike = (x1, y1, x2, y2, x3, y3) => {
+        ctx.fillStyle = '#050508';
+        ctx.beginPath();
+        ctx.moveTo(x1 - 1, y1 - 1);
+        ctx.lineTo(x2, y2 - 2);
+        ctx.lineTo(x3 + 1, y3 + 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffdd00';
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x3, y3);
+        ctx.closePath();
+        ctx.fill();
+      };
+      // Hair base block
+      ctx.fillStyle = '#ffdd00';
+      ctx.fillRect(6, 0, 20, 8);
+      ctx.fillStyle = '#cca700';
+      ctx.fillRect(6, 6, 20, 2);
+      ctx.fillStyle = '#fff575';
+      ctx.fillRect(6, 0, 20, 2);
+      // Three spiky tufts
+      drawSpike(8, 8, 11, -2, 14, 8);
+      drawSpike(14, 8, 18, -4, 22, 8);
+      drawSpike(20, 8, 25, -2, 28, 8);
       // Face
       ctx.fillStyle = '#ffd0a1';
       ctx.fillRect(6, 8, 20, 18);
-      // Orange collar
-      ctx.fillStyle = '#ff6600';
-      ctx.fillRect(6, 26, 20, 6);
+      ctx.fillStyle = '#e0a972';
+      ctx.fillRect(6, 22, 20, 4);
       // Headband
-      ctx.fillStyle = '#333';
+      ctx.fillStyle = '#0033cc';
       ctx.fillRect(6, 8, 20, 4);
-      ctx.fillStyle = '#88aacc';
-      ctx.fillRect(14, 8, 4, 4);
+      ctx.fillStyle = '#9e9e9e';
+      ctx.fillRect(13, 8, 6, 4);
+      // Orange collar
+      ctx.fillStyle = '#ff6200';
+      ctx.fillRect(6, 26, 20, 6);
+      ctx.fillStyle = '#cc4b00';
+      ctx.fillRect(6, 30, 20, 2);
       // Eyes
-      ctx.fillStyle = '#2288ff';
-      ctx.fillRect(10, 14, 4, 4);
-      ctx.fillRect(18, 14, 4, 4);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(10, 14, 5, 3);
+      ctx.fillRect(18, 14, 5, 3);
+      ctx.fillStyle = '#00aeff';
+      ctx.fillRect(12, 14, 2, 3);
+      ctx.fillRect(20, 14, 2, 3);
       // Whiskers
       ctx.fillStyle = '#c09070';
-      ctx.fillRect(8, 17, 3, 1);
-      ctx.fillRect(21, 17, 3, 1);
-    },
-    sasuke: (ctx) => {
-      // Dark spiky hair (flowing back)
-      ctx.fillStyle = '#1a1a2e';
-      ctx.fillRect(4, 0, 24, 8);
-      ctx.fillRect(0, 4, 6, 12);
-      ctx.fillRect(28, 2, 4, 8);
-      ctx.fillRect(10, -2, 4, 6);
-      ctx.fillRect(18, -2, 4, 6);
-      // Face
-      ctx.fillStyle = '#f5d0a9';
-      ctx.fillRect(6, 8, 20, 18);
-      // Blue outfit
-      ctx.fillStyle = '#1a1a3e';
-      ctx.fillRect(6, 26, 20, 8);
-      // Sharingan eyes (red)
-      ctx.fillStyle = '#ff2020';
-      ctx.fillRect(10, 14, 4, 4);
-      ctx.fillRect(18, 14, 4, 4);
-      // Tomoe
-      ctx.fillStyle = '#000';
-      ctx.fillRect(11, 15, 2, 2);
-      ctx.fillRect(19, 15, 2, 2);
+      ctx.fillRect(8, 18, 3, 1);
+      ctx.fillRect(21, 18, 3, 1);
     },
     luffy: (ctx) => {
       // Straw hat
       ctx.fillStyle = '#e8c840';
       ctx.fillRect(2, 0, 28, 6);
       ctx.fillRect(0, 4, 32, 4);
+      ctx.fillStyle = '#f0d860';
+      ctx.fillRect(8, 1, 16, 2);
       ctx.fillStyle = '#cc2200';
       ctx.fillRect(2, 3, 28, 2);
       // Face
       ctx.fillStyle = '#f5c89a';
       ctx.fillRect(6, 8, 20, 18);
+      ctx.fillStyle = '#d4a070';
+      ctx.fillRect(6, 22, 20, 4);
       // Red vest
       ctx.fillStyle = '#cc2200';
       ctx.fillRect(6, 26, 20, 8);
+      ctx.fillStyle = '#991100';
+      ctx.fillRect(6, 32, 20, 2);
+      // Open chest skin
+      ctx.fillStyle = '#f5c89a';
+      ctx.fillRect(12, 26, 8, 6);
       // Eyes
       ctx.fillStyle = '#222';
-      ctx.fillRect(10, 14, 4, 4);
-      ctx.fillRect(18, 14, 4, 4);
+      ctx.fillRect(10, 14, 5, 4);
+      ctx.fillRect(18, 14, 5, 4);
       // Big smile
       ctx.fillStyle = '#c08060';
       ctx.fillRect(12, 20, 8, 3);
-      // Scar under eye
-      ctx.fillStyle = '#c08070';
-      ctx.fillRect(9, 17, 4, 2);
-    },
-    zoro: (ctx) => {
-      // Green short hair
-      ctx.fillStyle = '#2a6e2a';
-      ctx.fillRect(6, 0, 20, 8);
-      ctx.fillRect(8, -2, 4, 4);
-      ctx.fillRect(18, -2, 4, 4);
-      // Face
-      ctx.fillStyle = '#f5c89a';
-      ctx.fillRect(6, 8, 20, 18);
-      // White shirt + green sash
-      ctx.fillStyle = '#e8e8e0';
-      ctx.fillRect(6, 26, 20, 4);
-      ctx.fillStyle = '#2a6e2a';
-      ctx.fillRect(6, 30, 20, 4);
-      // Eyes
-      ctx.fillStyle = '#222';
-      ctx.fillRect(10, 14, 4, 4);
-      ctx.fillRect(18, 14, 4, 4);
-      // Scar over eye
-      ctx.fillStyle = '#c08070';
-      ctx.fillRect(9, 12, 6, 2);
-      // Earrings
-      ctx.fillStyle = '#2a8e2a';
-      ctx.fillRect(4, 14, 2, 8);
-    },
-    gojo: (ctx) => {
-      // White spiky hair
-      ctx.fillStyle = '#e8e8f0';
-      ctx.fillRect(4, 0, 24, 10);
-      ctx.fillRect(2, -2, 4, 6);
-      ctx.fillRect(10, -4, 4, 8);
-      ctx.fillRect(18, -4, 4, 8);
-      ctx.fillRect(26, -2, 4, 6);
-      // Face
-      ctx.fillStyle = '#f5e0d0';
-      ctx.fillRect(6, 8, 20, 18);
-      // Dark uniform
-      ctx.fillStyle = '#1a1a3e';
-      ctx.fillRect(6, 26, 20, 8);
-      // Blindfold
-      ctx.fillStyle = '#111';
-      ctx.fillRect(6, 12, 20, 6);
-      // Smile
-      ctx.fillStyle = '#c09080';
-      ctx.fillRect(14, 22, 4, 2);
-    },
-    deku: (ctx) => {
-      // Dark green messy hair
-      ctx.fillStyle = '#1a4e1a';
-      ctx.fillRect(4, 0, 24, 8);
-      ctx.fillRect(2, -2, 4, 6);
-      ctx.fillRect(10, -4, 4, 8);
-      ctx.fillRect(18, -4, 4, 8);
-      ctx.fillRect(26, -2, 4, 6);
-      // Face
-      ctx.fillStyle = '#f5d0a9';
-      ctx.fillRect(6, 8, 20, 18);
-      // Green hero suit
-      ctx.fillStyle = '#2a6e2a';
-      ctx.fillRect(6, 26, 20, 8);
-      // Big green eyes
-      ctx.fillStyle = '#2a8e2a';
-      ctx.fillRect(9, 13, 6, 5);
-      ctx.fillRect(17, 13, 6, 5);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(10, 14, 2, 2);
-      ctx.fillRect(18, 14, 2, 2);
-      // Freckles
-      ctx.fillStyle = '#a07050';
-      ctx.fillRect(9, 19, 2, 2);
-      ctx.fillRect(21, 19, 2, 2);
-    },
-    tanjiro: (ctx) => {
-      // Dark red/brown hair
-      ctx.fillStyle = '#4a1a0a';
-      ctx.fillRect(6, 0, 20, 8);
-      ctx.fillRect(8, -2, 4, 4);
-      ctx.fillRect(18, -2, 4, 4);
-      // Face
-      ctx.fillStyle = '#f5d0a9';
-      ctx.fillRect(6, 8, 20, 18);
-      // Green checkered haori
-      ctx.fillStyle = '#2a8e6e';
-      ctx.fillRect(6, 26, 20, 8);
-      // Checkered pattern
-      ctx.fillStyle = '#1a5e3e';
-      ctx.fillRect(6, 26, 5, 4);
-      ctx.fillRect(16, 26, 5, 4);
-      ctx.fillRect(11, 30, 5, 4);
-      // Eyes (red-brown)
-      ctx.fillStyle = '#8b2020';
-      ctx.fillRect(10, 14, 4, 5);
-      ctx.fillRect(18, 14, 4, 5);
-      // Scar
-      ctx.fillStyle = '#c08070';
-      ctx.fillRect(12, 9, 8, 3);
-      // Earrings (Hanafuda)
-      ctx.fillStyle = '#ff6040';
-      ctx.fillRect(4, 14, 2, 8);
-      ctx.fillRect(2, 16, 6, 3);
+      // Scar under eye (X shape)
+      ctx.strokeStyle = '#a07050';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(9, 16); ctx.lineTo(13, 20);
+      ctx.moveTo(13, 16); ctx.lineTo(9, 20);
+      ctx.stroke();
     }
-  };
+};
 
-  Object.entries(faces).forEach(([charKey, drawFn]) => {
+function drawCharFaces() {
+  Object.entries(CHAR_FACE_FNS).forEach(([charKey, drawFn]) => {
     const container = document.getElementById(`face-${charKey}`);
     if (!container) return;
     const canvas = document.createElement('canvas');
@@ -492,6 +374,23 @@ function drawCharFaces() {
   });
 }
 
+function setPreviewFace(previewEl, charKey) {
+  const drawFn = CHAR_FACE_FNS[charKey];
+  if (!drawFn) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 34;
+  canvas.style.cssText = 'width:100px;height:100px;image-rendering:pixelated;image-rendering:crisp-edges;border-radius:8px;';
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.save();
+  ctx.translate(0, 2);
+  drawFn(ctx);
+  ctx.restore();
+  previewEl.innerHTML = '';
+  previewEl.appendChild(canvas);
+}
+
 // ---- App State ----
 let socket = null;
 let gameEngine = null;
@@ -499,6 +398,7 @@ let currentScreen = 'menu';
 let roomCode = null;
 let playerNumber = null;
 let selectedCharacter = null;
+let playerLockedIn = false;
 let energyRegenInterval = null;
 let rematchRequested = false;
 let isBotMode = false;
@@ -557,16 +457,11 @@ function connectSocket() {
     reconnectionDelayMax: 5000
   });
 
-  socket.on('connect', () => {
-    console.log('[Socket] Connected:', socket.id);
-  });
+  socket.on('connect', () => {});
 
-  socket.on('disconnect', (reason) => {
-    console.log('[Socket] Disconnected:', reason);
-  });
+  socket.on('disconnect', () => {});
 
   socket.on('reconnect', (attempt) => {
-    console.log('[Socket] Reconnected after', attempt, 'attempts');
     // Update game engine's socket reference if a game is active
     if (gameEngine && !gameEngine.isBotMode) {
       gameEngine.socket = socket;
@@ -574,12 +469,9 @@ function connectSocket() {
     }
   });
 
-  socket.on('reconnect_error', (err) => {
-    console.log('[Socket] Reconnection error:', err.message);
-  });
+  socket.on('reconnect_error', () => {});
 
   socket.on('reconnect_failed', () => {
-    console.log('[Socket] Failed to reconnect');
     document.getElementById('joinErrorMessage').innerText = 'Connection lost. Please refresh.';
   });
 
@@ -640,7 +532,7 @@ function connectSocket() {
 
       const charData = CHARACTER_DATA[data.character];
       if (charData) {
-        previewEl.innerHTML = `<div class="char-card-avatar ${data.character}-avatar-pixel" style="width:90px;height:110px;"></div>`;
+        setPreviewFace(previewEl, data.character);
         nameEl.innerText = charData.name.toUpperCase();
       }
     } catch (err) {
@@ -833,6 +725,7 @@ function initCharSelectHandlers() {
     card.addEventListener('click', () => {
       const charKey = card.getAttribute('data-char');
       if (!charKey || !CHARACTER_DATA[charKey]) return;
+      if (playerLockedIn) return;
 
       // Deselect all cards
       charCards.forEach(c => c.classList.remove('selected'));
@@ -850,7 +743,7 @@ function initCharSelectHandlers() {
         ? document.getElementById('p1PreviewName')
         : document.getElementById('p2PreviewName');
 
-      previewEl.innerHTML = `<div class="char-card-avatar ${charKey}-avatar-pixel" style="width:90px;height:110px;"></div>`;
+      setPreviewFace(previewEl, charKey);
       nameEl.innerText = data.name.toUpperCase();
 
       // Enable lock button
@@ -867,10 +760,13 @@ function initCharSelectHandlers() {
   lockBtn.addEventListener('click', () => {
     if (!selectedCharacter) return;
 
+    playerLockedIn = true;
     lockBtn.disabled = true;
     lockBtn.querySelector('.btn-text') 
       ? lockBtn.querySelector('.btn-text').innerText = 'LOCKED IN!'
       : lockBtn.innerText = 'LOCKED IN!';
+
+    charCards.forEach(c => { c.style.pointerEvents = 'none'; c.style.opacity = '0.5'; });
 
     const statusEl = playerNumber === 1
       ? document.getElementById('p1ReadyStatus')
@@ -891,13 +787,13 @@ function initCharSelectHandlers() {
       const p2Preview = document.getElementById('p2Preview');
       const p2Name = document.getElementById('p2PreviewName');
       const p2Status = document.getElementById('p2ReadyStatus');
-      p2Preview.innerHTML = `<div class="char-card-avatar ${botChar}-avatar-pixel" style="width:90px;height:110px;"></div>`;
+      setPreviewFace(p2Preview, botChar);
       p2Name.innerText = botData.name.toUpperCase();
       p2Status.innerText = 'LOCKED IN!';
       p2Status.classList.add('ready-locked');
 
       // Pick random stage
-      const stages = ['tournament-of-power', 'valley-of-the-end', 'upside-down'];
+      const stages = ['tournament-of-power', 'valley-of-the-end', 'marineford'];
       const stage = stages[Math.floor(Math.random() * stages.length)];
 
       // Start game after short delay
@@ -925,8 +821,15 @@ function initCharSelectHandlers() {
 
 // ---- Reset Character Select UI ----
 function resetCharSelectUI() {
+  playerLockedIn = false;
+  selectedCharacter = null;
+
   // Clear selections
-  document.querySelectorAll('.char-card').forEach(c => c.classList.remove('selected'));
+  document.querySelectorAll('.char-card').forEach(c => {
+    c.classList.remove('selected');
+    c.style.pointerEvents = '';
+    c.style.opacity = '';
+  });
 
   // Reset P2 tag back to default
   const p2Tag = document.querySelector('.p2-tag');
@@ -1182,16 +1085,14 @@ function startEnergyRegen() {
     // Local player energy regen
     const lp = gameEngine.localPlayer;
     if (lp && !lp.isDead && lp.energy < lp.maxEnergy) {
-      const regenAmount = (lp.character === 'gojo' && lp.sixEyesActive) ? 2 : 1;
-      lp.energy = Math.min(lp.maxEnergy, lp.energy + regenAmount);
+      lp.energy = Math.min(lp.maxEnergy, lp.energy + 1);
     }
 
     // Bot energy regen (in bot mode)
     if (gameEngine.isBotMode) {
       const rp = gameEngine.remotePlayer;
       if (rp && !rp.isDead && rp.energy < rp.maxEnergy) {
-        const regenAmount = (rp.character === 'gojo' && rp.sixEyesActive) ? 2 : 1;
-        rp.energy = Math.min(rp.maxEnergy, rp.energy + regenAmount);
+        rp.energy = Math.min(rp.maxEnergy, rp.energy + 1);
       }
     }
   }, 250);

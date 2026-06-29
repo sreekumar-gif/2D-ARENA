@@ -21,7 +21,7 @@ export class Player {
   constructor(x, y, character, playerNumber) {
     this.x = x;
     this.y = y;
-    this.character = character; // 'goku', 'eleven', 'naruto'
+    this.character = character; // 'goku', 'naruto', 'luffy'
     this.playerNumber = playerNumber; // 1 or 2
     
     // Physical dimensions
@@ -32,6 +32,7 @@ export class Player {
     this.vx = 0;
     this.vy = 0;
     this.speed = 5.5;
+    this.baseSpeed = 5.5;
     this.gravity = 0.55;
     this.jumpForce = 13.5;
     this.friction = 0.85;
@@ -58,17 +59,8 @@ export class Player {
     // Passive Ability Buff states
     this.kaiokenActive = false; // Goku passive
     this.chakraShroudActive = false; // Naruto passive
-    this.nosebleedActive = false; // Eleven passive
-    this.sharinganActive = false; // Sasuke passive
     this.hakiActive = false; // Luffy passive
-    this.enduranceActive = false; // Zoro passive
-    this.sixEyesActive = false; // Gojo passive
-    this.fullCowlActive = false; // Deku passive
-    this.oneForAllActive = false; // Deku passive
-    this.hinokamiActive = false; // Tanjiro passive
     this.gearSecondActive = false; // Luffy Gear Second buff
-    this.dodgeUsed = false; // Tanjiro passive (one-time dodge)
-    this.counterDamage = 0; // Sasuke passive (counter damage)
   }
 
   // Check if player can take inputs
@@ -144,7 +136,7 @@ export class Player {
         this.speed = 7.0;
       } else {
         this.kaiokenActive = false;
-        this.speed = 5.5;
+        this.speed = this.baseSpeed;
       }
     }
 
@@ -155,21 +147,7 @@ export class Player {
         this.speed = 6.5;
       } else {
         this.chakraShroudActive = false;
-        this.speed = 5.5;
-      }
-    }
-
-    // Eleven: Telekinetic stress activated above 70 energy
-    if (this.character === 'eleven') {
-      this.nosebleedActive = this.energy >= 70;
-    }
-
-    // Sasuke: Sharingan activates below 30% HP (counter on next hit)
-    if (this.character === 'sasuke') {
-      if (this.health <= 30 && this.health > 0) {
-        this.sharinganActive = true;
-      } else {
-        this.sharinganActive = false;
+        this.speed = this.baseSpeed;
       }
     }
 
@@ -177,57 +155,20 @@ export class Player {
     if (this.character === 'luffy') {
       this.hakiActive = this.health <= 40 && this.health > 0;
     }
-
-    // Zoro: Endurance activates below 25% HP (damage reduction)
-    if (this.character === 'zoro') {
-      this.enduranceActive = this.health <= 25 && this.health > 0;
-    }
-
-    // Gojo: Six Eyes activates below 35% HP (faster energy regen)
-    if (this.character === 'gojo') {
-      this.sixEyesActive = this.health <= 35 && this.health > 0;
-    }
-
-    // Deku: Full Cowl / One For All below 30% HP (damage boost)
-    if (this.character === 'deku') {
-      this.oneForAllActive = this.health <= 30 && this.health > 0;
-    }
-
-    // Tanjiro: Hinokami Kagura below 25% HP (one-time auto-dodge)
-    if (this.character === 'tanjiro') {
-      if (this.health <= 25 && this.health > 0 && !this.dodgeUsed) {
-        this.hinokamiActive = true;
-      } else {
-        this.hinokamiActive = false;
-      }
-    }
   }
 
   // Trigger taking damage
   takeDamage(amount, knockbackX, isKnockup = false, attacker = null) {
     if (this.isDead) return { damage: 0, hit: false };
 
-    // Tanjiro Hinokami Kagura: one-time auto-dodge
-    if (this.hinokamiActive && !this.dodgeUsed) {
-      this.dodgeUsed = true;
-      this.hinokamiActive = false;
-      return { damage: 0, hit: false };
-    }
-
-    // Zoro Endurance: reduce incoming damage by 30% below 25% HP
-    let finalAmount = amount;
-    if (this.enduranceActive) {
-      finalAmount = Math.floor(amount * 0.7);
-    }
-
     // Luffy Haki: attacks ignore block below 40% HP (check attacker's Haki, not defender's)
     const attackerHasHaki = attacker && attacker.hakiActive;
     if (this.state === 'blocking' && !attackerHasHaki) {
-      this.health = Math.max(0, this.health - Math.floor(finalAmount * 0.2));
+      this.health = Math.max(0, this.health - Math.floor(amount * 0.2));
       this.vx += knockbackX * 0.3;
-      this.energy += Math.floor(finalAmount * 0.4);
+      this.energy += Math.floor(amount * 0.4);
       if (this.energy > this.maxEnergy) this.energy = this.maxEnergy;
-      const blocked = Math.floor(finalAmount * 0.2);
+      const blocked = Math.floor(amount * 0.2);
       if (this.health <= 0) {
         this.isDead = true;
         this.state = 'ko';
@@ -235,12 +176,7 @@ export class Player {
       return { damage: blocked, hit: false };
     }
 
-    // Sasuke Sharingan: store counter damage bonus when hit below 30% HP
-    if (this.character === 'sasuke' && this.sharinganActive) {
-      this.counterDamage = Math.floor(finalAmount * 0.5);
-    }
-
-    this.health = Math.max(0, this.health - finalAmount);
+    this.health = Math.max(0, this.health - amount);
     this.isFrozen = false; // Break freeze state on hit
     
     if (this.health <= 0) {
@@ -257,7 +193,7 @@ export class Player {
       this.isGrounded = false;
     }
 
-    return { damage: finalAmount, hit: true };
+    return { damage: amount, hit: true };
   }
 
   // Draw the procedural pixel art character
@@ -292,29 +228,11 @@ export class Player {
       case 'goku':
         this.drawGoku(ctx, drawX, drawY);
         break;
-      case 'eleven':
-        this.drawEleven(ctx, drawX, drawY);
-        break;
       case 'naruto':
         this.drawNaruto(ctx, drawX, drawY);
         break;
-      case 'sasuke':
-        this.drawSasuke(ctx, drawX, drawY);
-        break;
       case 'luffy':
         this.drawLuffy(ctx, drawX, drawY);
-        break;
-      case 'zoro':
-        this.drawZoro(ctx, drawX, drawY);
-        break;
-      case 'gojo':
-        this.drawGojo(ctx, drawX, drawY);
-        break;
-      case 'deku':
-        this.drawDeku(ctx, drawX, drawY);
-        break;
-      case 'tanjiro':
-        this.drawTanjiro(ctx, drawX, drawY);
         break;
     }
 
@@ -356,15 +274,6 @@ export class Player {
       const pulse = Math.cos(this.animFrame * 0.18) * 4;
       ctx.fillRect(drawX - 4 - pulse, drawY - 4 - pulse, w + 8 + pulse * 2, h + 8 + pulse * 2);
       ctx.restore();
-    } else if (this.sharinganActive && !this.isDead) {
-      // Sasuke Sharingan: Red pulse aura
-      ctx.save();
-      ctx.shadowBlur = 15;
-      ctx.shadowColor = '#ff2020';
-      ctx.fillStyle = 'rgba(255, 32, 32, 0.15)';
-      const pulse = Math.sin(this.animFrame * 0.2) * 3;
-      ctx.fillRect(drawX - 3 - pulse, drawY - 3 - pulse, w + 6 + pulse * 2, h + 6 + pulse * 2);
-      ctx.restore();
     } else if (this.hakiActive && !this.isDead) {
       // Luffy Haki: Dark purple/black aura
       ctx.save();
@@ -373,43 +282,6 @@ export class Player {
       ctx.fillStyle = 'rgba(40, 0, 60, 0.3)';
       const pulse = Math.cos(this.animFrame * 0.15) * 4;
       ctx.fillRect(drawX - 4 - pulse, drawY - 4 - pulse, w + 8 + pulse * 2, h + 8 + pulse * 2);
-      ctx.restore();
-    } else if (this.enduranceActive && !this.isDead) {
-      // Zoro Endurance: Red shield
-      ctx.save();
-      ctx.globalAlpha = 0.15 + Math.sin(this.animFrame * 0.12) * 0.08;
-      ctx.fillStyle = '#ff4040';
-      ctx.fillRect(drawX - 4, drawY - 4, w + 8, h + 8);
-      ctx.restore();
-    } else if (this.sixEyesActive && !this.isDead) {
-      // Gojo Six Eyes: Blue glow
-      ctx.save();
-      ctx.globalAlpha = 0.15 + Math.sin(this.animFrame * 0.2) * 0.08;
-      ctx.fillStyle = '#4080ff';
-      ctx.shadowBlur = 15;
-      ctx.shadowColor = '#4080ff';
-      ctx.fillRect(drawX - 4, drawY - 4, w + 8, h + 8);
-      ctx.restore();
-    } else if (this.oneForAllActive && !this.isDead) {
-      // Deku One For All: Green lightning
-      ctx.save();
-      ctx.globalAlpha = 0.2 + Math.sin(this.animFrame * 0.15) * 0.1;
-      ctx.fillStyle = '#40ff40';
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = '#20ff20';
-      ctx.fillRect(drawX - 4, drawY - 4, w + 8, h + 8);
-      ctx.restore();
-    } else if (this.hinokamiActive && !this.isDead) {
-      // Tanjiro Hinokami Kagura: Fire circle
-      ctx.save();
-      ctx.globalAlpha = 0.2 + Math.sin(this.animFrame * 0.2) * 0.1;
-      ctx.strokeStyle = '#ff6020';
-      ctx.lineWidth = 2;
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = '#ff4000';
-      ctx.beginPath();
-      ctx.arc(drawX + w / 2, drawY + h / 2, 40, 0, Math.PI * 2);
-      ctx.stroke();
       ctx.restore();
     }
   }
@@ -579,116 +451,7 @@ export class Player {
     ctx.restore();
   }
 
-  // Draw ELEVEN procedurally
-  drawEleven(ctx, dx, dy) {
-    const w = this.width;
-    const h = this.height;
-
-    let bob = 0;
-    if (this.state === 'm1' || this.state === 'm2') {
-      bob = Math.sin(this.animFrame * 0.25) * 8 - 4;
-    } else if (this.state === 'idle') {
-      bob = Math.sin(this.animFrame * 0.08) * 1.5;
-    }
-
-    // Colors
-    let skinColor = '#ffd0a1';
-    let skinShadow = '#e0a972';
-    
-    let dressColor = '#ff7dbb';
-    let dressHighlight = '#ffa8d3';
-    let dressShadow = '#d4488b';
-
-    let jacketColor = '#2255aa';
-    let jacketHighlight = '#4d88ff';
-    let jacketShadow = '#123370';
-
-    let hairColor = '#5c3a21';
-    let hairHighlight = '#7c5437';
-    let hairShadow = '#3c2415';
-
-    // 1. Shoes
-    const bootY = dy + h - 8 + bob;
-    drawPart(ctx, dx + 7, bootY, 9, 8, '#ffffff', '#d1d1d1', '#ffffff');
-    drawPart(ctx, dx + w - 16, bootY, 9, 8, '#ffffff', '#d1d1d1', '#ffffff');
-    ctx.fillStyle = '#050508';
-    ctx.fillRect(dx + 7, bootY + 5, 9, 3);
-    ctx.fillRect(dx + w - 16, bootY + 5, 9, 3);
-
-    // 2. Legs (Socks)
-    const legY = dy + h - 25 + bob;
-    drawPart(ctx, dx + 9, legY, 6, 17, '#eaeaea', '#b8b8b8', '#ffffff');
-    drawPart(ctx, dx + w - 15, legY, 6, 17, '#eaeaea', '#b8b8b8', '#ffffff');
-    // Knees (Skin)
-    ctx.fillStyle = skinColor;
-    ctx.fillRect(dx + 9, legY - 3, 6, 3);
-    ctx.fillRect(dx + w - 15, legY - 3, 6, 3);
-
-    // 3. Pink Dress & Blue Jacket
-    // Pink skirt
-    const skirtY = dy + h - 37 + bob;
-    drawPart(ctx, dx + 5, skirtY, w - 10, 13, dressColor, dressShadow, dressHighlight);
-    // Torso dress
-    const torsoY = dy + 32 + bob;
-    drawPart(ctx, dx + 8, torsoY, w - 16, 18, dressColor, dressShadow, dressHighlight);
-    // Jacket open sides
-    drawPart(ctx, dx + 5, torsoY, 6, 16, jacketColor, jacketShadow, jacketHighlight);
-    drawPart(ctx, dx + w - 11, torsoY, 6, 16, jacketColor, jacketShadow, jacketHighlight);
-    // Jacket Collar
-    ctx.fillStyle = jacketHighlight;
-    ctx.fillRect(dx + 8, torsoY - 2, w - 16, 3);
-
-    // 4. Arms
-    if (this.state === 'm1' || this.state === 'm2') {
-      // Outstretched telekinetic arm
-      drawPart(ctx, dx + w - 10, torsoY - 8, 16, 7, skinColor, skinShadow, '#fff');
-      
-      // Psychic field glow
-      ctx.fillStyle = '#bd00ff';
-      ctx.fillRect(dx + w + 7 + Math.sin(this.animFrame * 0.5) * 3, torsoY - 10, 4, 4);
-    } else {
-      // L arm
-      drawPart(ctx, dx + 2, torsoY, 5, 12, jacketColor, jacketShadow, jacketHighlight);
-      drawPart(ctx, dx + 2, torsoY + 12, 5, 5, skinColor, skinShadow, '#fff');
-      // R arm
-      drawPart(ctx, dx + w - 7, torsoY, 5, 12, jacketColor, jacketShadow, jacketHighlight);
-      drawPart(ctx, dx + w - 7, torsoY + 12, 5, 5, skinColor, skinShadow, '#fff');
-    }
-
-    // 5. Head & Face
-    const faceY = dy + 12 + bob;
-    drawPart(ctx, dx + 12, faceY, 20, 18, skinColor, skinShadow, '#fff');
-
-    // Brown Short Hair
-    drawPart(ctx, dx + 10, faceY - 6, 24, 8, hairColor, hairShadow, hairHighlight);
-    drawPart(ctx, dx + 10, faceY, 4, 10, hairColor, hairShadow, hairHighlight);
-    drawPart(ctx, dx + w - 14, faceY, 4, 10, hairColor, hairShadow, hairHighlight);
-
-    // Eyes
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(dx + w - 17, faceY + 4, 5, 4);
-    
-    if (this.state === 'm1' || this.state === 'm2') {
-      // Glowing purple psychic eyes
-      ctx.save();
-      ctx.fillStyle = '#bd00ff';
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = '#bd00ff';
-      ctx.fillRect(dx + w - 19, faceY + 3, 7, 6);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = hairShadow;
-      ctx.fillRect(dx + w - 15, faceY + 4, 2, 4); // Pupil
-    }
-
-    // Nosebleed
-    if (this.nosebleedActive && !this.isDead) {
-      ctx.fillStyle = '#ff0000';
-      ctx.fillRect(dx + w - 15, faceY + 10, 2, 4);
-    }
-  }
-
-  // Draw NARUTO procedurally
+  // ─── NARUTO (Naruto Shippuden) ──────────────────────────────────────
   drawNaruto(ctx, dx, dy) {
     const w = this.width;
     const h = this.height;
@@ -790,6 +553,12 @@ export class Player {
     ctx.fillRect(dx + 11, faceY + 1, 22, 5); // Cloth
     ctx.fillStyle = '#9e9e9e';
     ctx.fillRect(dx + 16, faceY + 2, 12, 3); // Metal
+    // Leaf Village symbol (spiral)
+    ctx.fillStyle = '#555';
+    ctx.fillRect(dx + 20, faceY + 3, 2, 1);
+    ctx.fillRect(dx + 21, faceY + 2, 1, 1);
+    ctx.fillRect(dx + 22, faceY + 3, 1, 1);
+    ctx.fillRect(dx + 21, faceY + 4, 1, 1);
 
     // Eyes
     ctx.fillStyle = '#fff';
@@ -832,91 +601,6 @@ export class Player {
     ctx.restore();
   }
 
-  // ─── SASUKE (Naruto Shippuden) ──────────────────────────────────────
-  drawSasuke(ctx, dx, dy) {
-    ctx.save();
-    const isHit = this.state === 'hit';
-    const isM1 = this.state === 'm1';
-    const isBasic = this.state === 'basic';
-    const bob = this.state === 'idle' ? Math.sin(this.animFrame * 0.1) * 2 : 0;
-    const skin = '#f5d0a9';
-    const skinSh = '#d4a574';
-    const hair = '#1a1a2e';
-    const hairHi = '#2a2a4e';
-
-    // Legs
-    const legOff = this.state === 'running' ? Math.sin(this.animFrame * 0.3) * 4 : 0;
-    drawPart(ctx, dx + 8, dy + 48 + legOff, 12, 28, '#1a1a3e', '#0a0a2e', '#2a2a5e');
-    drawPart(ctx, dx + 24, dy + 48 - legOff, 12, 28, '#1a1a3e', '#0a0a2e', '#2a2a5e');
-
-    // Torso (dark blue Uchiha outfit)
-    drawPart(ctx, dx + 6, dy + 22, 32, 28, '#1a1a3e', '#0a0a2e', '#2a2a5e');
-    // White Uchiha crest
-    ctx.fillStyle = '#ccc';
-    ctx.fillRect(dx + 18, dy + 28, 8, 8);
-
-    // Arms
-    if (isBasic) {
-      drawPart(ctx, dx + 38, dy + 24, 18, 10, skin, skinSh, null);
-    } else if (isM1) {
-      // Chidori hand - lightning sparks
-      drawPart(ctx, dx + 38, dy + 22, 16, 10, skin, skinSh, null);
-      ctx.save();
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = '#80d0ff';
-      ctx.fillStyle = '#c0e8ff';
-      for (let i = 0; i < 4; i++) {
-        ctx.fillRect(dx + 50 + (Math.sin(this.animFrame * 0.5 + i * 1.7) * 4 + 4), dy + 20 + (Math.cos(this.animFrame * 0.4 + i * 2.1) * 7 + 7), 3, 3);
-      }
-      ctx.restore();
-    } else {
-      drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-    }
-    drawPart(ctx, dx - 4, dy + 24, 14, 10, skin, skinSh, null);
-
-    // Head
-    drawPart(ctx, dx + 10, dy + 2 + bob, 24, 22, skin, skinSh, null);
-
-    // Sharingan eyes (red when active)
-    const eyeColor = this.sharinganActive ? '#ff2020' : '#1a1a2e';
-    ctx.fillStyle = isHit ? '#fff' : eyeColor;
-    ctx.fillRect(dx + 16, dy + 10 + bob, 5, 4);
-    ctx.fillRect(dx + 24, dy + 10 + bob, 5, 4);
-    // Sharingan tomoe pattern
-    if (this.sharinganActive) {
-      ctx.fillStyle = '#000';
-      ctx.fillRect(dx + 17, dy + 11 + bob, 2, 2);
-      ctx.fillRect(dx + 25, dy + 11 + bob, 2, 2);
-    }
-
-    // Hair (dark spiky, flowing back)
-    ctx.fillStyle = hair;
-    ctx.beginPath();
-    ctx.moveTo(dx + 8, dy + 6 + bob);
-    ctx.lineTo(dx + 4, dy - 6 + bob);
-    ctx.lineTo(dx + 12, dy + 2 + bob);
-    ctx.lineTo(dx + 10, dy - 8 + bob);
-    ctx.lineTo(dx + 18, dy + 0 + bob);
-    ctx.lineTo(dx + 20, dy - 10 + bob);
-    ctx.lineTo(dx + 26, dy + 0 + bob);
-    ctx.lineTo(dx + 30, dy - 7 + bob);
-    ctx.lineTo(dx + 34, dy + 4 + bob);
-    ctx.lineTo(dx + 36, dy + 12 + bob);
-    ctx.lineTo(dx + 10, dy + 12 + bob);
-    ctx.closePath();
-    ctx.fill();
-
-    // Hair highlight
-    ctx.fillStyle = hairHi;
-    ctx.fillRect(dx + 16, dy - 4 + bob, 4, 6);
-
-    // Mouth
-    ctx.fillStyle = isM1 ? '#ff4444' : '#c08060';
-    ctx.fillRect(dx + 18, dy + 17 + bob, 8, isHit ? 3 : 2);
-
-    ctx.restore();
-  }
-
   // ─── LUFFY (One Piece) ─────────────────────────────────────────────
   drawLuffy(ctx, dx, dy) {
     ctx.save();
@@ -931,8 +615,8 @@ export class Player {
 
     // Legs (red shorts)
     const legOff = this.state === 'running' ? Math.sin(this.animFrame * 0.3) * 4 : 0;
-    drawPart(ctx, dx + 8, dy + 50 + legOff, 12, 26, skin, skinSh, null);
-    drawPart(ctx, dx + 24, dy + 50 - legOff, 12, 26, skin, skinSh, null);
+    drawPart(ctx, dx + 8, dy + 50 + legOff, 12, 26, '#cc2200', '#991100', '#ee3311');
+    drawPart(ctx, dx + 24, dy + 50 - legOff, 12, 26, '#cc2200', '#991100', '#ee3311');
     // Sandals
     drawPart(ctx, dx + 6, dy + 72 + legOff, 14, 6, '#8B4513', '#5a2d0c', null);
     drawPart(ctx, dx + 24, dy + 72 - legOff, 14, 6, '#8B4513', '#5a2d0c', null);
@@ -1007,426 +691,6 @@ export class Player {
     ctx.restore();
   }
 
-  // ─── ZORO (One Piece) ──────────────────────────────────────────────
-  drawZoro(ctx, dx, dy) {
-    ctx.save();
-    const isHit = this.state === 'hit';
-    const isM1 = this.state === 'm1';
-    const isBasic = this.state === 'basic';
-    const bob = this.state === 'idle' ? Math.sin(this.animFrame * 0.1) * 2 : 0;
-    const skin = '#f5c89a';
-    const skinSh = '#d4a070';
-
-    // Legs (white pants)
-    const legOff = this.state === 'running' ? Math.sin(this.animFrame * 0.3) * 4 : 0;
-    drawPart(ctx, dx + 8, dy + 50 + legOff, 12, 26, '#e8e8e0', '#c8c8c0', '#fff');
-    drawPart(ctx, dx + 24, dy + 50 - legOff, 12, 26, '#e8e8e0', '#c8c8c0', '#fff');
-    // Green boots
-    drawPart(ctx, dx + 6, dy + 72 + legOff, 14, 6, '#2a6e2a', '#1a4e1a', '#3a8e3a');
-    drawPart(ctx, dx + 24, dy + 72 - legOff, 14, 6, '#2a6e2a', '#1a4e1a', '#3a8e3a');
-
-    // Torso (green haramaki sash + white shirt)
-    drawPart(ctx, dx + 6, dy + 22, 32, 30, '#e8e8e0', '#c8c8c0', '#fff');
-    // Green haramaki
-    drawPart(ctx, dx + 6, dy + 34, 32, 12, '#2a6e2a', '#1a4e1a', '#3a8e3a');
-
-    // Arms
-    drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-    drawPart(ctx, dx - 4, dy + 24, 14, 10, skin, skinSh, null);
-
-    // Swords (3 swords - one in mouth, one each hand)
-    const swordColor = '#c0c8d0';
-    const swordHi = '#e0e8f0';
-    // Mouth sword
-    ctx.fillStyle = '#333';
-    ctx.fillRect(dx + 16, dy + 18 + bob, 12, 4);
-    ctx.fillStyle = swordColor;
-    ctx.fillRect(dx + 28, dy + 18 + bob, 18, 2);
-    ctx.fillStyle = swordHi;
-    ctx.fillRect(dx + 28, dy + 18 + bob, 18, 1);
-    // Right hand sword
-    if (isM1) {
-      // Onigiri slash - 3 diagonal slashes
-      ctx.strokeStyle = '#c0d0e0';
-      ctx.lineWidth = 3;
-      ctx.shadowBlur = 8;
-      ctx.shadowColor = '#a0b0c0';
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(dx + 40 + i * 8, dy + 10 + i * 12);
-        ctx.lineTo(dx + 58 + i * 8, dy + 30 + i * 12);
-        ctx.stroke();
-      }
-      ctx.shadowBlur = 0;
-    } else {
-      ctx.fillStyle = swordColor;
-      ctx.fillRect(dx + 40, dy + 14, 20, 2);
-    }
-
-    // Head
-    drawPart(ctx, dx + 10, dy + 2 + bob, 24, 22, skin, skinSh, null);
-
-    // Three earrings (left ear - green)
-    ctx.fillStyle = '#2a8e2a';
-    ctx.fillRect(dx + 8, dy + 8 + bob, 3, 8);
-    ctx.fillRect(dx + 8, dy + 18 + bob, 3, 6);
-
-    // Eyes
-    ctx.fillStyle = isHit ? '#fff' : '#222';
-    ctx.fillRect(dx + 16, dy + 10 + bob, 5, 4);
-    ctx.fillRect(dx + 24, dy + 10 + bob, 5, 4);
-    // Scar over left eye (when hit or just style)
-    ctx.fillStyle = '#c08070';
-    ctx.fillRect(dx + 15, dy + 8 + bob, 7, 2);
-
-    // Hair (green, short)
-    ctx.fillStyle = '#2a6e2a';
-    ctx.fillRect(dx + 8, dy - 2 + bob, 28, 6);
-    ctx.fillRect(dx + 10, dy - 4 + bob, 6, 4);
-    ctx.fillRect(dx + 20, dy - 5 + bob, 8, 5);
-    ctx.fillRect(dx + 30, dy - 3 + bob, 6, 4);
-
-    // Endurance aura (reddish)
-    if (this.enduranceActive) {
-      ctx.save();
-      ctx.globalAlpha = 0.25 + Math.sin(this.animFrame * 0.15) * 0.1;
-      ctx.fillStyle = '#ff4040';
-      ctx.fillRect(dx - 4, dy - 6, 52, 88);
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
-  // ─── GOJO (Jujutsu Kaisen) ─────────────────────────────────────────
-  drawGojo(ctx, dx, dy) {
-    ctx.save();
-    const isHit = this.state === 'hit';
-    const isM1 = this.state === 'm1';
-    const isBasic = this.state === 'basic';
-    const isM2 = this.state === 'm2';
-    const bob = this.state === 'idle' ? Math.sin(this.animFrame * 0.1) * 2 : 0;
-    const skin = '#f5e0d0';
-    const skinSh = '#d4b8a0';
-
-    // Legs (dark pants)
-    const legOff = this.state === 'running' ? Math.sin(this.animFrame * 0.3) * 4 : 0;
-    drawPart(ctx, dx + 8, dy + 50 + legOff, 12, 26, '#1a1a2e', '#0a0a1e', '#2a2a3e');
-    drawPart(ctx, dx + 24, dy + 50 - legOff, 12, 26, '#1a1a2e', '#0a0a1e', '#2a2a3e');
-    // Black shoes
-    drawPart(ctx, dx + 6, dy + 72 + legOff, 14, 6, '#111', '#050505', '#222');
-    drawPart(ctx, dx + 24, dy + 72 - legOff, 14, 6, '#111', '#050505', '#222');
-
-    // Torso (dark high-collar jujutsu uniform)
-    drawPart(ctx, dx + 6, dy + 22, 32, 30, '#1a1a3e', '#0a0a2e', '#2a2a5e');
-    // High collar
-    ctx.fillStyle = '#2a2a4e';
-    ctx.fillRect(dx + 14, dy + 18 + bob, 16, 8);
-
-    // Arms
-    if (isM1) {
-      // Hollow Purple - hand extended with purple orb
-      drawPart(ctx, dx + 38, dy + 20, 16, 10, skin, skinSh, null);
-      ctx.save();
-      ctx.shadowBlur = 15;
-      ctx.shadowColor = '#8040ff';
-      ctx.fillStyle = '#a060ff';
-      ctx.beginPath();
-      ctx.arc(dx + 56, dy + 25, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    } else if (isM2) {
-      // Infinity - hands at sides, transparent barrier
-      drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-      drawPart(ctx, dx - 4, dy + 24, 14, 10, skin, skinSh, null);
-      ctx.save();
-      ctx.globalAlpha = 0.15 + Math.sin(this.animFrame * 0.3) * 0.1;
-      ctx.strokeStyle = '#80d0ff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(dx + 22, dy + 36, 30, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    } else {
-      drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-      drawPart(ctx, dx - 4, dy + 24, 14, 10, skin, skinSh, null);
-    }
-
-    // Head
-    drawPart(ctx, dx + 10, dy + 2 + bob, 24, 22, skin, skinSh, null);
-
-    // Blindfold (black cloth over eyes)
-    ctx.fillStyle = '#111';
-    ctx.fillRect(dx + 10, dy + 8 + bob, 24, 8);
-    ctx.fillStyle = '#222';
-    ctx.fillRect(dx + 10, dy + 8 + bob, 24, 2);
-
-    // Hair (white/silver, spiky upward)
-    ctx.fillStyle = '#e8e8f0';
-    ctx.beginPath();
-    ctx.moveTo(dx + 8, dy + 4 + bob);
-    ctx.lineTo(dx + 6, dy - 10 + bob);
-    ctx.lineTo(dx + 14, dy - 4 + bob);
-    ctx.lineTo(dx + 16, dy - 14 + bob);
-    ctx.lineTo(dx + 22, dy - 6 + bob);
-    ctx.lineTo(dx + 26, dy - 16 + bob);
-    ctx.lineTo(dx + 28, dy - 4 + bob);
-    ctx.lineTo(dx + 32, dy - 12 + bob);
-    ctx.lineTo(dx + 36, dy + 2 + bob);
-    ctx.lineTo(dx + 10, dy + 6 + bob);
-    ctx.closePath();
-    ctx.fill();
-    // Hair highlight
-    ctx.fillStyle = '#f8f8ff';
-    ctx.fillRect(dx + 18, dy - 8 + bob, 6, 5);
-
-    // Smile
-    ctx.fillStyle = isHit ? '#fff' : '#c09080';
-    ctx.fillRect(dx + 17, dy + 18 + bob, 10, 2);
-
-    // Six Eyes aura (blue glow)
-    if (this.sixEyesActive) {
-      ctx.save();
-      ctx.globalAlpha = 0.2 + Math.sin(this.animFrame * 0.2) * 0.1;
-      ctx.fillStyle = '#4080ff';
-      ctx.shadowBlur = 20;
-      ctx.shadowColor = '#4080ff';
-      ctx.fillRect(dx - 6, dy - 8, 56, 96);
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
-  // ─── DEKU (My Hero Academia) ───────────────────────────────────────
-  drawDeku(ctx, dx, dy) {
-    ctx.save();
-    const isHit = this.state === 'hit';
-    const isM1 = this.state === 'm1';
-    const isBasic = this.state === 'basic';
-    const isM2 = this.state === 'm2';
-    const bob = this.state === 'idle' ? Math.sin(this.animFrame * 0.1) * 2 : 0;
-    const skin = '#f5d0a9';
-    const skinSh = '#d4a574';
-    const isFullCowl = this.fullCowlActive || isM1;
-
-    // Legs (red boots)
-    const legOff = this.state === 'running' ? Math.sin(this.animFrame * 0.3) * 4 : 0;
-    drawPart(ctx, dx + 8, dy + 50 + legOff, 12, 26, '#1a1a3e', '#0a0a2e', '#2a2a5e');
-    drawPart(ctx, dx + 24, dy + 50 - legOff, 12, 26, '#1a1a3e', '#0a0a2e', '#2a2a5e');
-    // Red boots
-    drawPart(ctx, dx + 6, dy + 68 + legOff, 14, 10, '#cc2200', '#991100', '#ee3311');
-    drawPart(ctx, dx + 24, dy + 68 - legOff, 14, 10, '#cc2200', '#991100', '#ee3311');
-
-    // Torso (green hero suit)
-    drawPart(ctx, dx + 6, dy + 22, 32, 30, '#2a6e2a', '#1a4e1a', '#3a8e3a');
-    // Belt
-    ctx.fillStyle = '#e8c840';
-    ctx.fillRect(dx + 6, dy + 48, 32, 4);
-
-    // Arms
-    if (isM2) {
-      // Detroit Smash - fist forward with green lightning
-      drawPart(ctx, dx + 38, dy + 22, 20, 12, skin, skinSh, null);
-      ctx.save();
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = '#40ff40';
-      ctx.strokeStyle = '#60ff60';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(dx + 56 + (Math.sin(this.animFrame * 0.6 + i * 2.3) * 4 + 4), dy + 20 + (Math.cos(this.animFrame * 0.5 + i * 1.9) * 8 + 8));
-        ctx.lineTo(dx + 62 + (Math.sin(this.animFrame * 0.7 + i * 1.5) * 5 + 5), dy + 24 + (Math.cos(this.animFrame * 0.4 + i * 2.7) * 5 + 5));
-        ctx.stroke();
-      }
-      ctx.restore();
-    } else {
-      drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-    }
-    drawPart(ctx, dx - 4, dy + 24, 14, 10, skin, skinSh, null);
-
-    // Head
-    drawPart(ctx, dx + 10, dy + 2 + bob, 24, 22, skin, skinSh, null);
-
-    // Eyes (big, green, determined)
-    ctx.fillStyle = isHit ? '#fff' : '#222';
-    ctx.fillRect(dx + 14, dy + 10 + bob, 7, 5);
-    ctx.fillRect(dx + 24, dy + 10 + bob, 7, 5);
-    ctx.fillStyle = '#2a8e2a';
-    ctx.fillRect(dx + 15, dy + 11 + bob, 5, 3);
-    ctx.fillRect(dx + 25, dy + 11 + bob, 5, 3);
-
-    // Hair (dark green, messy/spiky)
-    ctx.fillStyle = '#1a4e1a';
-    ctx.beginPath();
-    ctx.moveTo(dx + 8, dy + 4 + bob);
-    ctx.lineTo(dx + 4, dy - 6 + bob);
-    ctx.lineTo(dx + 12, dy - 2 + bob);
-    ctx.lineTo(dx + 10, dy - 10 + bob);
-    ctx.lineTo(dx + 18, dy - 4 + bob);
-    ctx.lineTo(dx + 20, dy - 12 + bob);
-    ctx.lineTo(dx + 26, dy - 4 + bob);
-    ctx.lineTo(dx + 30, dy - 8 + bob);
-    ctx.lineTo(dx + 34, dy + 0 + bob);
-    ctx.lineTo(dx + 36, dy + 8 + bob);
-    ctx.lineTo(dx + 8, dy + 8 + bob);
-    ctx.closePath();
-    ctx.fill();
-
-    // Freckles
-    ctx.fillStyle = '#a07050';
-    ctx.fillRect(dx + 14, dy + 15 + bob, 2, 2);
-    ctx.fillRect(dx + 17, dy + 16 + bob, 2, 2);
-    ctx.fillRect(dx + 27, dy + 15 + bob, 2, 2);
-    ctx.fillRect(dx + 30, dy + 16 + bob, 2, 2);
-
-    // Full Cowl lightning effect
-    if (isFullCowl) {
-      ctx.save();
-      ctx.globalAlpha = 0.4 + Math.sin(this.animFrame * 0.3) * 0.2;
-      ctx.strokeStyle = '#60ff60';
-      ctx.lineWidth = 2;
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = '#40ff40';
-      for (let i = 0; i < 5; i++) {
-        const lx = dx + (Math.sin(this.animFrame * 0.2 + i * 1.3) * 22 + 22);
-        const ly = dy + (Math.cos(this.animFrame * 0.15 + i * 1.7) * 38 + 38);
-        ctx.beginPath();
-        ctx.moveTo(lx, ly);
-        ctx.lineTo(lx + (Math.sin(this.animFrame * 0.3 + i) * 6), ly + 8 + (Math.cos(this.animFrame * 0.25 + i) * 4 + 4));
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // One For All power-up (green aura)
-    if (this.oneForAllActive) {
-      ctx.save();
-      ctx.globalAlpha = 0.2 + Math.sin(this.animFrame * 0.15) * 0.1;
-      ctx.fillStyle = '#40ff40';
-      ctx.shadowBlur = 15;
-      ctx.shadowColor = '#20ff20';
-      ctx.fillRect(dx - 6, dy - 8, 56, 96);
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
-  // ─── TANJIRO (Demon Slayer) ────────────────────────────────────────
-  drawTanjiro(ctx, dx, dy) {
-    ctx.save();
-    const isHit = this.state === 'hit';
-    const isM1 = this.state === 'm1';
-    const isBasic = this.state === 'basic';
-    const isM2 = this.state === 'm2';
-    const bob = this.state === 'idle' ? Math.sin(this.animFrame * 0.1) * 2 : 0;
-    const skin = '#f5d0a9';
-    const skinSh = '#d4a574';
-
-    // Legs (white/hakama pants)
-    const legOff = this.state === 'running' ? Math.sin(this.animFrame * 0.3) * 4 : 0;
-    drawPart(ctx, dx + 8, dy + 50 + legOff, 12, 26, '#e8e8e0', '#c8c8c0', '#fff');
-    drawPart(ctx, dx + 24, dy + 50 - legOff, 12, 26, '#e8e8e0', '#c8c8c0', '#fff');
-    // Sandals
-    drawPart(ctx, dx + 6, dy + 72 + legOff, 14, 6, '#5a3a1a', '#3a2010', '#7a5a3a');
-    drawPart(ctx, dx + 24, dy + 72 - legOff, 14, 6, '#5a3a1a', '#3a2010', '#7a5a3a');
-
-    // Torso (green/teal checkered haori)
-    drawPart(ctx, dx + 6, dy + 22, 32, 30, '#2a8e6e', '#1a6e4e', '#3aae8e');
-    // Checkered pattern
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 4; c++) {
-        if ((r + c) % 2 === 0) {
-          ctx.fillStyle = '#1a5e3e';
-          ctx.fillRect(dx + 8 + c * 8, dy + 24 + r * 10, 8, 10);
-        }
-      }
-    }
-
-    // Arms
-    if (isM1) {
-      // Water Breathing - sword with blue trail
-      drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-      // Sword
-      ctx.fillStyle = '#c0c8d0';
-      ctx.fillRect(dx + 50, dy + 16, 22, 3);
-      ctx.fillStyle = '#e0e8f0';
-      ctx.fillRect(dx + 50, dy + 16, 22, 1);
-      // Water trail
-      ctx.save();
-      ctx.globalAlpha = 0.4;
-      ctx.fillStyle = '#4080ff';
-      ctx.beginPath();
-      ctx.moveTo(dx + 50, dy + 17);
-      for (let i = 0; i < 20; i++) {
-        ctx.lineTo(dx + 50 + i * 2, dy + 17 + Math.sin(i * 0.5 + this.animFrame * 0.2) * 4);
-      }
-      ctx.lineTo(dx + 50 + 40, dy + 20);
-      ctx.lineTo(dx + 50, dy + 20);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    } else if (isM2) {
-      // Sun Breathing - fiery orange trail
-      drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-      ctx.fillStyle = '#c0c8d0';
-      ctx.fillRect(dx + 50, dy + 12, 22, 3);
-      ctx.save();
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = '#ff6020';
-      ctx.fillStyle = '#ff8040';
-      ctx.beginPath();
-      ctx.arc(dx + 62, dy + 14, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    } else {
-      drawPart(ctx, dx + 38, dy + 24, 14, 10, skin, skinSh, null);
-    }
-    drawPart(ctx, dx - 4, dy + 24, 14, 10, skin, skinSh, null);
-
-    // Head
-    drawPart(ctx, dx + 10, dy + 2 + bob, 24, 22, skin, skinSh, null);
-
-    // Eyes (red-brown, determined)
-    ctx.fillStyle = isHit ? '#fff' : '#8b2020';
-    ctx.fillRect(dx + 16, dy + 10 + bob, 5, 5);
-    ctx.fillRect(dx + 24, dy + 10 + bob, 5, 5);
-    // Scar on forehead
-    ctx.fillStyle = '#c08070';
-    ctx.fillRect(dx + 18, dy + 6 + bob, 8, 3);
-
-    // Hair (dark red/brown, short)
-    ctx.fillStyle = '#4a1a0a';
-    ctx.fillRect(dx + 8, dy - 2 + bob, 28, 6);
-    ctx.fillRect(dx + 10, dy - 4 + bob, 6, 4);
-    ctx.fillRect(dx + 20, dy - 5 + bob, 8, 5);
-    ctx.fillRect(dx + 30, dy - 3 + bob, 6, 4);
-
-    // Earrings (Hanafuda - sun earrings)
-    ctx.fillStyle = '#ff6040';
-    ctx.fillRect(dx + 8, dy + 10 + bob, 3, 10);
-    ctx.fillRect(dx + 6, dy + 14 + bob, 7, 4);
-    ctx.fillStyle = '#ffcc40';
-    ctx.fillRect(dx + 8, dy + 15 + bob, 3, 2);
-
-    // Hinokami Kagura aura (fire circle)
-    if (this.hinokamiActive) {
-      ctx.save();
-      ctx.globalAlpha = 0.3 + Math.sin(this.animFrame * 0.2) * 0.15;
-      ctx.strokeStyle = '#ff6020';
-      ctx.lineWidth = 3;
-      ctx.shadowBlur = 15;
-      ctx.shadowColor = '#ff4000';
-      ctx.beginPath();
-      ctx.arc(dx + 22, dy + 36, 35, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
   // Draw casting particle trails, charge FX, Kamehameha charging auras
   drawCastingFX(ctx, renderer) {
     if (this.state === 'm1' && this.character === 'goku' && this.stateTimer > 30) {
@@ -1464,6 +728,23 @@ export class Player {
         color: '#00f0ff',
         glow: true,
         maxLife: 8
+      });
+    }
+
+    if (this.state === 'm1' && this.character === 'luffy' && this.stateTimer > 0) {
+      // Luffy Gum-Gum Gatling: rapid fist particles
+      const handX = this.x + (this.facingLeft ? -20 : this.width + 20);
+      const handY = this.y + 24 + Math.sin(this.animFrame * 0.5) * 8;
+
+      renderer.addParticle({
+        x: handX + (Math.random() * 10 - 5),
+        y: handY + (Math.random() * 10 - 5),
+        vx: this.facingLeft ? -2 : 2,
+        vy: Math.random() * 2 - 1,
+        size: Math.random() * 3 + 2,
+        color: '#ff6040',
+        glow: true,
+        maxLife: 10
       });
     }
   }

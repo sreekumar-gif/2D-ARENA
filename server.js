@@ -48,13 +48,13 @@ app.use(express.static(path.join(__dirname, 'dist')));
 const rooms = new Map();
 
 // Valid characters list
-const VALID_CHARACTERS = ['goku', 'eleven', 'naruto', 'sasuke', 'luffy', 'zoro', 'gojo', 'deku', 'tanjiro'];
+const VALID_CHARACTERS = ['goku', 'naruto', 'luffy'];
 
 // Available battlegrounds (one per character's show)
-const STAGES = ['valley-of-the-end', 'tournament-of-power', 'upside-down'];
+const STAGES = ['valley-of-the-end', 'tournament-of-power', 'marineford'];
 
 // Valid combat event types
-const VALID_COMBAT_EVENTS = ['take-damage', 'destroy-projectile', 'kamehameha-beam', 'tele-rock', 'shadow-clone', 'chidori-rush', 'fireball', 'gum-gum-gatling', 'hollow-purple', 'water-breathing', 'sun-breathing', 'full-cowl-beam'];
+const VALID_COMBAT_EVENTS = ['take-damage', 'destroy-projectile', 'kamehameha-beam', 'shadow-clone', 'match-end'];
 
 // Valid game states
 const VALID_STATES = ['idle', 'running', 'jumping', 'blocking', 'hit', 'basic', 'm1', 'm2', 'ko'];
@@ -62,7 +62,7 @@ const VALID_STATES = ['idle', 'running', 'jumping', 'blocking', 'hit', 'basic', 
 // Rate limiting: per-socket cooldowns
 const rateLimits = new Map();
 const RATE_LIMITS = {
-  'sync-state': { maxPerSecond: 120, window: 1000 },     // 60fps sync, safety margin for high-refresh displays
+  'sync-state': { maxPerSecond: 300, window: 1000 },     // Every-frame sync, supports up to 240Hz+ displays
   'combat-event': { maxPerSecond: 10, window: 1000 },    // max 10 combat events/sec
   'select-character': { maxPerSecond: 2, window: 1000 }, // character changes
   'player-ready': { maxPerSecond: 2, window: 3000 },     // ready signals
@@ -174,7 +174,8 @@ io.on('connection', (socket) => {
           energy: 0
         }
       ],
-      gameState: { active: false }
+      gameState: { active: false },
+      rematchPending: false
     };
     rooms.set(code, room);
     socket.join(code);
@@ -282,6 +283,9 @@ io.on('connection', (socket) => {
 
     const player = room.players.find(p => p.id === socket.id);
     if (player) {
+      // Require character selection before readying
+      if (!player.character) return;
+
       player.ready = true;
       
       // Let the other player know
@@ -332,14 +336,7 @@ io.on('connection', (socket) => {
       freezeTimer: Math.max(0, Math.min(200, Number(state.freezeTimer) || 0)),
       kaiokenActive: !!state.kaiokenActive,
       chakraShroudActive: !!state.chakraShroudActive,
-      nosebleedActive: !!state.nosebleedActive,
-      sharinganActive: !!state.sharinganActive,
       hakiActive: !!state.hakiActive,
-      enduranceActive: !!state.enduranceActive,
-      sixEyesActive: !!state.sixEyesActive,
-      fullCowlActive: !!state.fullCowlActive,
-      oneForAllActive: !!state.oneForAllActive,
-      hinokamiActive: !!state.hinokamiActive,
       gearSecondActive: !!state.gearSecondActive,
       isDead: !!state.isDead
     };
@@ -384,29 +381,14 @@ io.on('connection', (socket) => {
         sanitized.y = Number(eventData.y) || 0;
         sanitized.facingLeft = !!eventData.facingLeft;
         break;
-      case 'tele-rock':
-        sanitized.id = typeof eventData.id === 'string' ? eventData.id.slice(0, 20) : '';
-        sanitized.x = Number(eventData.x) || 0;
-        sanitized.y = Number(eventData.y) || 0;
-        sanitized.vx = Number(eventData.vx) || 0;
-        break;
       case 'shadow-clone':
         sanitized.id = typeof eventData.id === 'string' ? eventData.id.slice(0, 20) : '';
         sanitized.x = Number(eventData.x) || 0;
         sanitized.y = Number(eventData.y) || 0;
         sanitized.vx = Number(eventData.vx) || 0;
         break;
-      case 'fireball':
-        sanitized.id = typeof eventData.id === 'string' ? eventData.id.slice(0, 20) : '';
-        sanitized.x = Number(eventData.x) || 0;
-        sanitized.y = Number(eventData.y) || 0;
-        sanitized.vx = Number(eventData.vx) || 0;
-        break;
-      case 'hollow-purple':
-        sanitized.id = typeof eventData.id === 'string' ? eventData.id.slice(0, 20) : '';
-        sanitized.x = Number(eventData.x) || 0;
-        sanitized.y = Number(eventData.y) || 0;
-        sanitized.facingLeft = !!eventData.facingLeft;
+      case 'match-end':
+        sanitized.winner = eventData.winner === 'local' ? 'remote' : 'local';
         break;
       default:
         return;
@@ -430,15 +412,9 @@ io.on('connection', (socket) => {
     // Only allow rematch request when game was active (match ended)
     if (!room.gameState.active) return;
 
-    // Reset both players for rematch (return to character select)
-    room.players.forEach(p => {
-      p.ready = false;
-      p.character = null;
-      p.health = 100;
-      p.energy = 0;
-    });
-    room.gameState.active = false;
-    
+    // Mark rematch as pending — do NOT reset state yet
+    room.rematchPending = true;
+
     socket.to(code).emit('rematch-offered');
   });
 
@@ -453,10 +429,10 @@ io.on('connection', (socket) => {
     const sender = room.players.find(p => p.id === socket.id);
     if (!sender) return;
 
-    // Only allow accept if game has ended (rematch-request already set active=false)
-    if (room.gameState.active) return;
+    // Only allow accept if a rematch was actually requested
+    if (!room.rematchPending) return;
 
-    // Reset both players
+    // Reset both players for rematch (return to character select)
     room.players.forEach(p => {
       p.ready = false;
       p.character = null;
@@ -464,6 +440,7 @@ io.on('connection', (socket) => {
       p.energy = 0;
     });
     room.gameState.active = false;
+    room.rematchPending = false;
 
     io.to(code).emit('rematch-confirmed');
   });
@@ -490,11 +467,13 @@ io.on('connection', (socket) => {
     }
 
     // Clean up rate limit entries for this socket
+    const keysToDelete = [];
     for (const [key] of rateLimits.entries()) {
       if (key.startsWith(socket.id)) {
-        rateLimits.delete(key);
+        keysToDelete.push(key);
       }
     }
+    keysToDelete.forEach(k => rateLimits.delete(k));
   });
 });
 

@@ -6,15 +6,9 @@ A real-time 1v1 multiplayer browser fighting game featuring procedurally-drawn a
 
 | Character | Passive | E (Special 1) | Q (Special 2) |
 |-----------|---------|----------------|----------------|
-| **Goku** | Kaioken (damage buff below 30% HP) | Kamehameha | Instant Transmission |
-| **Naruto** | Chakra Shroud (speed buff below 30% HP) | Rasengan Dash | Shadow Clone |
-| **Sasuke** | Sharingan (counter damage below 30% HP) | Chidori Rush | Fireball Jutsu |
+| **Goku** | Kaioken (speed boost below 40% HP) | Kamehameha | Instant Transmission |
+| **Naruto** | Nine-Tails Chakra (speed boost below 35% HP) | Rasengan Dash | Shadow Clone |
 | **Luffy** | Haki (attacks ignore block below 40% HP) | Gum-Gum Gatling | Gear Second |
-| **Gojo** | Six Eyes (2x energy regen below 35% HP) | Hollow Purple | Infinity |
-| **Tanjiro** | Hinokami Kagura (one-time auto-dodge below 25% HP) | Water Breathing | Sun Breathing |
-| **Deku** | One For All (damage boost below 30% HP) | Full Cowl | Detroit Smash |
-| **Zoro** | Endurance (30% damage reduction below 25% HP) | Onigiri | Pommel Strike |
-| **Eleven** | Nosebleed (+25% damage above 70 energy) | Telekinetic Throw | Psychic Freeze |
 
 ## Controls
 
@@ -29,9 +23,9 @@ A real-time 1v1 multiplayer browser fighting game featuring procedurally-drawn a
 
 ## Stages
 
-- Valley of the End (waterfall + sunset)
-- Tournament of Power (cosmic void)
-- Upside Down (stranger things mirror world)
+- Tournament of Power — floating arena in the Null Realm (Dragon Ball Super)
+- Valley of the End — canyon with Hashirama and Madara statues, waterfall (Naruto)
+- Marineford — Marine Headquarters fortress, encircling walls, execution platform (One Piece)
 
 ## Setup
 

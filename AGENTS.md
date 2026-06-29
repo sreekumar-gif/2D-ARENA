@@ -30,14 +30,14 @@ No lint, format, test, or typecheck scripts exist. Verify changes with `node --c
 - **ES Modules throughout** — `"type": "module"` in package.json. Use `import`/`export`, not `require`.
 - **No `window.` globals for cross-module communication** — sound is passed to `GameEngine` via constructor (`playSound` param), not attached to `window`.
 - **All characters/procedures are defined in `CHARACTER_DATA`** (`src/main.js:9`) — add new characters there and in `Player.js` draw methods.
-- **Only 3 characters are currently selectable** in the UI — `PLAYABLE_CHARS = ['goku', 'naruto', 'luffy']` (`src/main.js:506`). The other 6 are fully implemented but CSS-hidden via `.char-card.disabled`.
+- **Only 3 characters are currently selectable** in the UI — `PLAYABLE_CHARS = ['goku', 'naruto', 'luffy']` (`src/main.js:330`). All 6 previously hidden characters were removed.
 - **Ability configs are data-driven** in `GameEngine.js` — each ability method uses a config object + `switch` for unique effects. Prefer extending the config over adding new if-chains.
 - **Sound calls use `this.playSound(type)`** — not `window.playGameSound`. The `playSound` function is injected via the `GameEngine` constructor.
 
 ## Server
 
 - CORS locked to `localhost:5173`, `localhost:3000` (+ env `ALLOWED_ORIGINS`).
-- Rate limiting: 10 events/second per socket, input sanitization on all state syncs.
+- Rate limiting per event type (e.g. 300 sync-state/sec for high refresh rate, 10 combat-event/sec), input sanitization on all state syncs.
 - Valid characters validated server-side against `VALID_CHARACTERS` array (`server.js:51`).
 - Room codes are 4-digit numeric strings.
 
